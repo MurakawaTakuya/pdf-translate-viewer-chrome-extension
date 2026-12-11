@@ -299,3 +299,31 @@ test("isolated superscript math crops retain the enclosing prose baseline", asyn
   assert.equal(blocks[0].parts.find((p) => p.str === "−5").base, 96.5);
   assert.ok(span.bottom < span.base);
 });
+
+test("narrow column gaps keep each column's lines apart and read the left column first", async () => {
+  // 段の間は13（文字の高さ10の1.3倍）。行をつなぐ基準（1.5倍）より狭く、
+  // 左右の段の行が同じ高さに並ぶので、以前は1行につながっていた。
+  const left = [],
+    right = [];
+  for (let i = 0; i < 6; i++) {
+    left.push(
+      item(`Left column line ${i} keeps going here`, 50, 120 + i * 12, 230)
+    );
+    right.push(
+      item(`Right column line ${i} continues on`, 293, 120 + i * 12, 230)
+    );
+  }
+  const blocks = await extract([
+    item("A Title That Spans Both Columns Of The Page", 120, 80, 330),
+    ...right,
+    ...left,
+    item("7", 284, 220, 5),
+  ]);
+  const body = blocks.filter((b) => /column line/.test(b.text));
+  assert.equal(body.length, 2);
+  assert.match(body[0].text, /^Left column line 0.*Left column line 5/);
+  assert.doesNotMatch(body[0].text, /Right/);
+  assert.match(body[1].text, /^Right column line 0.*Right column line 5/);
+  assert.ok(blocks.indexOf(body[0]) < blocks.indexOf(body[1]));
+  assert.equal(blocks[0].text, "A Title That Spans Both Columns Of The Page");
+});
