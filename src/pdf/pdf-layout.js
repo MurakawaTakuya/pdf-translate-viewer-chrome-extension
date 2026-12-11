@@ -260,16 +260,16 @@ function makeLines(items, gutters = []) {
     if (bases.length === 1) bandBase.set(accent, bases[0].base);
   }
   const groupingBase = (it) => bandBase.get(it) ?? it.base;
-  // 段の切れ目をまたいで、左の段の行末と右の段の行頭をつながない
+  // 段の切れ目をまたいで、左の段の行末と右の段の行頭をつながない。
+  // 左の段の行が切れ目に少しはみ出していても、右の段の行頭より左で終わっていれば別の行
   const acrossGutter = (ln, it) =>
-    it.x0 - ln.x1 >= Math.max(ln.h, it.h) * 0.8 &&
+    it.x0 - ln.x1 >= Math.max(ln.h, it.h) * 0.4 &&
     gutters.some(
       (g) =>
-        ln.x1 <= g.middle &&
-        it.x0 >= g.middle &&
+        ln.x1 < g.x1 - 0.5 &&
+        startsRightColumn(g, it) &&
         // 段の上の題や著者名の行は、切れ目の位置で割らない
-        it.top < g.bottom &&
-        it.bottom > g.top
+        inSpan(g, it)
     );
   const bands = [];
   for (const it of [...items].sort(
@@ -369,50 +369,98 @@ function makeLines(items, gutters = []) {
   return lines;
 }
 
-// 2段組の段の切れ目（縦の隙間）を、文字片の座標から探す。
+// 2段組の段の切れ目を、文字片の座標から探す。
 // 段の間が狭い（文字の高さの1.5倍未満）と、左右の段の行が1行につながってしまうため。
 // 右の段の行頭がそろう位置（L）と、その左で終わる左の段の行末（R）の間を切れ目とする。
-// 題・著者の欄や全幅の図表が段の上下にあっても邪魔されないよう、隙間を横切る文字片は
-// 2つの段が並んでいる高さの範囲の中だけで数え、段の端に並ぶ文字片より十分に少ないときだけ認める。
+// - 左の段らしさ: 行末がそろい（両端揃え）、行の幅がページの3割以上ある。
+//   用語と定義を並べた一覧などを、段と取り違えないため。
+// - 段の範囲（上下）: 段の端に並ぶ文字片を、縦の間隔でまとまりに分け、左右どちらの端にも
+//   2つ以上あるまとまりだけを使う。偶然条件に合った著者名などで範囲が広がらないため。
+// - 範囲ごとに、隙間を横切る文字片（全幅の図表など）が段の端に並ぶものより十分に少ないこと。
 function columnGutters(items) {
   if (items.length < 10) return [];
   const h = [...items].sort((a, b) => a.h - b.h)[Math.floor(items.length / 2)]
     .h;
-  const left = Math.min(...items.map((it) => it.x0)),
-    right = Math.max(...items.map((it) => it.x1)),
-    width = right - left;
+  let left = Infinity,
+    right = -Infinity;
+  for (const it of items) {
+    left = Math.min(left, it.x0);
+    right = Math.max(right, it.x1);
+  }
+  const width = right - left;
   const starts = new Map();
   for (const it of items) {
     if (it.x0 < left + width * 0.3 || it.x0 > left + width * 0.7) continue;
     const key = Math.round(it.x0);
     starts.set(key, (starts.get(key) || 0) + 1);
   }
+  const median = (values) =>
+    [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
   const gutters = [];
-  for (const [key, count] of [...starts].sort((a, b) => b[1] - a[1])) {
-    if (count < 5) break;
+  const candidates = [...starts]
+    .filter(([, count]) => count >= 5)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+  for (const [key] of candidates) {
     const rightStarts = items.filter((it) => Math.abs(it.x0 - key) <= 1);
-    const L = Math.min(...rightStarts.map((it) => it.x0));
+    let L = Infinity;
+    for (const it of rightStarts) L = Math.min(L, it.x0);
     const leftEnds = items.filter(
       (it) => it.x1 <= L - h * 0.4 && it.x1 >= L - h * 3 && it.x0 < L - h * 3
     );
     if (leftEnds.length < 5) continue;
     // 行末の中央値。段の間に置かれたページ番号などの外れ値に引きずられない
-    const ends = leftEnds.map((it) => it.x1).sort((a, b) => a - b);
-    const R = ends[Math.floor(ends.length / 2)];
+    const R = median(leftEnds.map((it) => it.x1));
     const middle = (R + L) / 2;
     if (gutters.some((g) => Math.abs(g.middle - middle) < h)) continue;
-    const column = [...leftEnds, ...rightStarts];
-    const top = Math.min(...column.map((it) => it.top)),
-      bottom = Math.max(...column.map((it) => it.bottom));
-    const crossing = items.filter(
-      (it) =>
-        it.x0 < middle && it.x1 > middle && it.top < bottom && it.bottom > top
-    ).length;
-    if (crossing * 2 < Math.min(leftEnds.length, rightStarts.length))
-      gutters.push({ x0: R, x1: L, middle, top, bottom });
+    // 左の段らしさ（行末がそろっていて、行に十分な幅がある）
+    const aligned = leftEnds.filter((it) => Math.abs(it.x1 - R) <= 1.5);
+    if (aligned.length * 2 < leftEnds.length) continue;
+    if (median(leftEnds.map((it) => it.x1 - it.x0)) < width * 0.3) continue;
+    // 段の範囲を、縦に続くまとまりごとに決める
+    const column = [
+      ...leftEnds.map((it) => ({ it, side: "left" })),
+      ...rightStarts.map((it) => ({ it, side: "right" })),
+    ].sort((a, b) => a.it.top - b.it.top);
+    const groups = [];
+    let group = null;
+    for (const c of column) {
+      if (!group || c.it.top - group.bottom > h * 3) {
+        group = { top: c.it.top, bottom: c.it.bottom, left: 0, right: 0 };
+        groups.push(group);
+      }
+      group.bottom = Math.max(group.bottom, c.it.bottom);
+      group[c.side]++;
+    }
+    const spans = groups.filter((g) => {
+      if (g.left < 2 || g.right < 2) return false;
+      const crossing = items.filter(
+        (it) =>
+          it.x0 < middle &&
+          it.x1 > middle &&
+          it.top < g.bottom &&
+          it.bottom > g.top
+      ).length;
+      return crossing * 2 < Math.min(g.left, g.right);
+    });
+    if (spans.length)
+      gutters.push({
+        x0: R,
+        x1: L,
+        middle,
+        spans: spans.map(({ top, bottom }) => ({ top, bottom })),
+      });
   }
   return gutters;
 }
+
+// 右の段の行頭から始まる文字片や行か。引用符などが行頭から少し左にはみ出す（ぶら下げ）分は許す
+const startsRightColumn = (g, x) =>
+  x.x0 >= Math.max(g.middle, g.x1 - x.h * 0.3);
+
+// 文字片や行が、段の切れ目の範囲（上下）に入っているか
+const inSpan = (g, x) =>
+  g.spans.some((span) => x.top < span.bottom && x.bottom > span.top);
 
 // 再帰的な空白分割。列間の空白なら左列→右列、全幅の見出しや図表の
 // 上下の空白なら上→下に分ける。通常の行間では分割しない。
@@ -437,23 +485,30 @@ function orderLines(lines, gutters = [], depth = 0) {
   const vertical = gaps("x0", "x1")
     .filter(
       (g) =>
-        // 文字片から見つけた段の切れ目なら、狭くても段の間とみなす
-        (g.size >= Math.max(12, h * 1.4) ||
-          (g.size >= h * 0.8 &&
-            gutters.some(
-              (gutter) =>
-                g.middle >= gutter.x0 - 1 &&
-                g.middle <= gutter.x1 + 1 &&
-                // 段の間に置かれたページ番号などで半分に割れた隙間は使わない
-                g.size >= (gutter.x1 - gutter.x0) * 0.6
-            ) &&
-            // ページ番号のような1行だけを、段として切り出さない
-            lines.filter((l) => l.x1 < g.middle).length >= 3 &&
-            lines.filter((l) => l.x0 > g.middle).length >= 3)) &&
+        g.size >= Math.max(12, h * 1.4) &&
         g.middle - left > (right - left) * 0.2 &&
         right - g.middle > (right - left) * 0.2
     )
     .sort((a, b) => b.size - a.size)[0];
+  // 段の間が狭くて隙間として見つからないときは、文字片から見つけた段の切れ目で分ける。
+  // すべての行が、左の段（切れ目より左から始まり、右の段の行頭より左で終わる）か
+  // 右の段（右の段の行頭から始まる）に分かれるときだけ。切れ目の中のページ番号や、
+  // 切れ目をまたぐ題・全幅の図表がある組は分けず、先に上下で分ける。
+  if (!vertical)
+    for (const g of gutters) {
+      if (!lines.some((l) => inSpan(g, l))) continue;
+      const leftSide = lines.filter((l) => l.x0 < g.x0 && l.x1 < g.x1 - 0.5),
+        rightSide = lines.filter((l) => startsRightColumn(g, l));
+      if (
+        leftSide.length >= 3 &&
+        rightSide.length >= 3 &&
+        leftSide.length + rightSide.length === lines.length
+      )
+        return [
+          ...orderLines(leftSide, gutters, depth + 1),
+          ...orderLines(rightSide, gutters, depth + 1),
+        ];
+    }
   if (vertical) {
     return [
       ...orderLines(
