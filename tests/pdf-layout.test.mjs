@@ -299,3 +299,129 @@ test("isolated superscript math crops retain the enclosing prose baseline", asyn
   assert.equal(blocks[0].parts.find((p) => p.str === "−5").base, 96.5);
   assert.ok(span.bottom < span.base);
 });
+
+test("narrow column gaps keep each column's lines apart and read the left column first", async () => {
+  // 段の間は13（文字の高さ10の1.3倍）。行をつなぐ基準（1.5倍）より狭く、
+  // 左右の段の行が同じ高さに並ぶので、以前は1行につながっていた。
+  const left = [],
+    right = [];
+  for (let i = 0; i < 6; i++) {
+    left.push(
+      item(`Left column line ${i} keeps going here`, 50, 120 + i * 12, 230)
+    );
+    right.push(
+      item(`Right column line ${i} continues on`, 293, 120 + i * 12, 230)
+    );
+  }
+  const blocks = await extract([
+    item("A Title That Spans Both Columns Of The Page", 120, 80, 330),
+    ...right,
+    ...left,
+    item("7", 284, 220, 5),
+  ]);
+  const body = blocks.filter((b) => /column line/.test(b.text));
+  assert.equal(body.length, 2);
+  assert.match(body[0].text, /^Left column line 0.*Left column line 5/);
+  assert.doesNotMatch(body[0].text, /Right/);
+  assert.match(body[1].text, /^Right column line 0.*Right column line 5/);
+  assert.ok(blocks.indexOf(body[0]) < blocks.indexOf(body[1]));
+  assert.equal(blocks[0].text, "A Title That Spans Both Columns Of The Page");
+});
+
+// 2段組の本文（左の段: x=50〜280、右の段: x=293〜、段の間は13）
+function columns(y, rows = 8, { protrude } = {}) {
+  const out = [];
+  for (let i = 0; i < rows; i++) {
+    const width = i === protrude ? 236 : 230;
+    out.push(
+      item(`Left column line ${i} keeps going here`, 50, y + i * 12, width)
+    );
+    out.push(item(`Right column line ${i} continues on`, 293, y + i * 12, 230));
+  }
+  return out;
+}
+const columnBlocks = (blocks) =>
+  blocks.filter((b) => /column line/.test(b.text));
+function assertTwoColumns(blocks) {
+  const body = columnBlocks(blocks);
+  assert.equal(body.length, 2);
+  assert.match(
+    body[0].text,
+    /^Left column line 0.*Left column line 7 keeps going here$/
+  );
+  assert.match(
+    body[1].text,
+    /^Right column line 0.*Right column line 7 continues on$/
+  );
+  assert.ok(blocks.indexOf(body[0]) < blocks.indexOf(body[1]));
+}
+
+test("an author line above narrow columns is not split where the columns part", async () => {
+  // 著者名の1つがたまたま左の段の行末の位置で終わり、次の名前が右の段の行頭から始まる
+  const blocks = await extract([
+    item("Jacob Devlin", 90, 60, 80),
+    item("Ming-Wei Chang", 180, 60, 100),
+    item("Kenton Lee", 293, 60, 60),
+    item("Kristina Toutanova", 365, 60, 100),
+    ...columns(120),
+  ]);
+  assert.ok(blocks.some((b) => /Chang Kenton Lee/.test(b.text)));
+  assertTwoColumns(blocks);
+});
+
+test("a full-width abstract and a stray author name do not hide narrow columns below", async () => {
+  const abstract = [];
+  for (let i = 0; i < 12; i++)
+    abstract.push(
+      item(
+        `Abstract line ${i} runs across the full width of the page`,
+        50,
+        100 + i * 12,
+        473
+      )
+    );
+  const blocks = await extract([
+    item("First Author", 180, 70, 100),
+    item("Second Author", 293, 70, 100),
+    ...abstract,
+    ...columns(260),
+  ]);
+  assertTwoColumns(blocks);
+});
+
+test("a left-column line reaching into a narrow column gap stays in its column", async () => {
+  // 3行目だけが段の間に6はみ出す（右の段まで7）
+  assertTwoColumns(await extract(columns(120, 8, { protrude: 2 })));
+});
+
+test("a single-column list of terms and definitions keeps each pair on one line", async () => {
+  // 用語の長さはばらばら。定義（x=270から）に近い用語だけが、定義と1行につながる
+  const widths = [190, 202, 181, 198, 176, 195];
+  const rows = widths.flatMap((w, i) => [
+    item(`term number ${i}`, 60, 200 + i * 12, w),
+    item(
+      `definition of term ${i} written out in words`,
+      270,
+      200 + i * 12,
+      250
+    ),
+  ]);
+  const blocks = await extract([
+    item(
+      "A body paragraph that spans the whole text width above the list.",
+      50,
+      150,
+      480
+    ),
+    ...rows,
+  ]);
+  for (const i of [1, 3])
+    assert.ok(
+      blocks.some((b) =>
+        b.lines.some((l) =>
+          l.text.includes(`term number ${i} definition of term ${i}`)
+        )
+      ),
+      `row ${i}`
+    );
+});
