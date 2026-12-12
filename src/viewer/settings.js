@@ -3,6 +3,15 @@ import {
   createGeminiTranslator,
   DEFAULT_MODEL,
 } from "../translation/gemini.js";
+import {
+  PLAMO_MODELS,
+  modelForSize,
+  modelInfo,
+  modelStatus,
+  prepareModel,
+  removeModel,
+} from "../translation/browser-models.js";
+import { releaseBrowserModel } from "../translation/browser-runtime.js";
 import { dismissOnOutsideClick } from "./dialog.js";
 import { showVersion } from "./app-version.js";
 
@@ -10,7 +19,14 @@ const DEFAULTS = {
   autoTranslate: true,
   geminiKey: "",
   geminiModel: DEFAULT_MODEL,
+  // ローカルAIの既定のエンジン: "chrome"（ブラウザ内蔵）か、PLaMoのモデル。
+  // PDFを開いたときの自動翻訳と、「ローカルAI」ボタンで最初に選ばれているもの。
+  // PLaMoはモデルのダウンロードが要るので、選んだ人だけが使う
+  localEngine: "chrome",
 };
+
+const localEngineOf = (value) =>
+  Object.hasOwn(PLAMO_MODELS, value) ? value : "chrome";
 
 // 拡張機能の保存領域（この拡張だけが読める）に保存する。拡張の外で開いたとき（開発用）は localStorage
 const area = self.chrome?.storage?.local;
@@ -21,6 +37,7 @@ const RETIRED_MODELS = { "gemini-4-argon": "gemini-4-neon" };
 
 export async function loadSettings() {
   const settings = await readSettings();
+  settings.localEngine = localEngineOf(settings.localEngine);
   const replacement = RETIRED_MODELS[settings.geminiModel];
   if (!replacement) return settings;
   const next = { ...settings, geminiModel: replacement };
@@ -40,7 +57,7 @@ async function readSettings() {
   }
 }
 
-async function saveSettings(s) {
+export async function saveSettings(s) {
   if (area) await area.set(s);
   else localStorage.setItem("settings", JSON.stringify(s));
 }
@@ -59,6 +76,91 @@ export function openSettings(current, { savedTranslations = null } = {}) {
   const modelPreset = $("#modelPreset");
   const testOut = $("#testResult");
   const testButton = $("#testKey");
+  const localEngine = $("#localEngine"),
+    modelFile = $("#plamoFile"),
+    plamoOut = $("#plamoResult");
+  localEngine.value = localEngineOf(current.localEngine);
+  // PLaMoのモデルは、ツールバーの「ローカルAI」ボタンで選び、押したときにダウンロードする。
+  // ここでは、保存してあるモデルの確認・削除と、手持ちのファイルの取り込みだけを扱う
+  let plamoJob = null,
+    statusVersion = 0;
+  async function refreshModels() {
+    const version = ++statusVersion;
+    for (const id of Object.keys(PLAMO_MODELS)) {
+      const state = $(`[id="plamoState-${id}"]`),
+        remove = $(`[id="plamoRemove-${id}"]`);
+      let ready = false,
+        message;
+      try {
+        ready = (await modelStatus(id)).ready;
+      } catch (e) {
+        message = e.message;
+      }
+      if (version !== statusVersion) return;
+      state.textContent =
+        message ?? (ready ? "ダウンロード済み" : "未ダウンロード");
+      remove.hidden = !ready;
+      remove.disabled = false;
+      remove.onclick = async () => {
+        remove.disabled = true;
+        try {
+          // 読み込んでいるモデルを手放してから消す（消したファイルを読み続けないように）
+          await releaseBrowserModel();
+          await removeModel(id);
+          plamoOut.textContent = `${modelInfo(id).label}を削除しました`;
+        } catch (e) {
+          plamoOut.textContent = "削除できませんでした: " + e.message;
+        }
+        void refreshModels();
+      };
+    }
+  }
+  function stopPlamoJob() {
+    plamoJob?.abort();
+    plamoJob = null;
+    modelFile.disabled = false;
+  }
+  async function importModel(file) {
+    stopPlamoJob();
+    const model = modelForSize(file.size);
+    if (!model) {
+      plamoOut.textContent =
+        "公式のQ4_K_Mファイル（0.8Bまたは2B）と大きさが一致しません";
+      return;
+    }
+    const job = new AbortController(),
+      { label } = modelInfo(model);
+    plamoJob = job;
+    modelFile.disabled = true;
+    plamoOut.textContent = `${label}を取り込み中…`;
+    try {
+      await prepareModel(model, {
+        signal: job.signal,
+        file,
+        onProgress: ({ loaded, total }) => {
+          if (plamoJob === job)
+            plamoOut.textContent = `${label}を取り込み中… ${Math.floor((loaded / total) * 100)}%`;
+        },
+      });
+      if (plamoJob === job)
+        plamoOut.textContent = `${label}を取り込みました（SHA-256を確認済み）`;
+    } catch (e) {
+      if (plamoJob === job)
+        plamoOut.textContent = "取り込めませんでした: " + e.message;
+    } finally {
+      if (plamoJob === job) {
+        stopPlamoJob();
+        modelFile.value = "";
+        void refreshModels();
+      }
+    }
+  }
+  plamoOut.textContent = "";
+  modelFile.value = "";
+  modelFile.onchange = () => {
+    if (modelFile.files?.[0]) void importModel(modelFile.files[0]);
+  };
+  void refreshModels();
   let testJob = null;
   function stopTest(message) {
     const job = testJob;
@@ -149,27 +251,38 @@ export function openSettings(current, { savedTranslations = null } = {}) {
     let saving = false;
     dlg.oncancel = () => {
       stopTest();
+      stopPlamoJob();
       resolve(null);
     }; // Esc
     dlg.onclose = () => {
       stopTest();
+      stopPlamoJob();
       if (!saving) resolve(null);
     }; // 外側クリックもキャンセル扱い
     // close イベントは描画のタイミングまで遅れることがあるので、ボタンの submit で判定する
     form.onsubmit = async (e) => {
       stopTest();
+      stopPlamoJob();
       if (e.submitter?.value !== "save") {
         resolve(null);
         return;
       }
+      e.preventDefault();
       saving = true;
       const next = {
         autoTranslate: autoInput.checked,
         geminiKey: keyInput.value.trim(),
         geminiModel: modelInput.value.trim() || DEFAULT_MODEL,
+        localEngine: localEngineOf(localEngine.value),
       };
-      await saveSettings(next);
-      resolve(next);
+      try {
+        await saveSettings(next);
+        dlg.close("save");
+        resolve(next);
+      } catch (error) {
+        saving = false;
+        plamoOut.textContent = "設定を保存できませんでした：" + error.message;
+      }
     };
   });
 }

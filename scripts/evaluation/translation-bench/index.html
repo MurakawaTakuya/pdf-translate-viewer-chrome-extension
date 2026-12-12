@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>翻訳エンジンの比較</title>
+    <style>
+      body {
+        font:
+          14px/1.6 system-ui,
+          sans-serif;
+        margin: 24px;
+        max-width: 920px;
+      }
+      fieldset {
+        margin: 0 0 16px;
+      }
+      #log {
+        white-space: pre-wrap;
+        background: #f4f4f4;
+        padding: 8px;
+        max-height: 50vh;
+        overflow: auto;
+      }
+      button {
+        margin: 4px 8px 4px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>翻訳エンジンの比較</h1>
+    <p>
+      拡張機能と同じコードで、同じ段落を各エンジンに訳させ、時間と訳文を記録します。結果はサーバーの出力フォルダーに保存されます。
+    </p>
+    <fieldset>
+      <legend>Gemini APIキー（このページのメモリにだけ置きます）</legend>
+      <input id="key" type="password" size="50" autocomplete="off" />
+    </fieldset>
+    <fieldset>
+      <legend>PLaMoのモデル（このページ用に別に保存します）</legend>
+      <div id="models"></div>
+    </fieldset>
+    <fieldset>
+      <legend>実行</legend>
+      <button id="extract">段落を取り出す</button>
+      <button id="run">計画どおりに実行</button>
+      <button id="stop">止める</button>
+    </fieldset>
+    <div id="log"></div>
+    <script type="module" src="bench.js"></script>
+  </body>
+</html>

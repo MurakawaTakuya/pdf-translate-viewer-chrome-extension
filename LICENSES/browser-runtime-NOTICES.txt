@@ -1,0 +1,24 @@
+Browser inference dependencies
+
+lib/wllama/index.js and lib/wllama/wllama.wasm
+  @wllama/wllama 4.0.0, official npm package (unmodified).
+  https://github.com/ngxson/wllama
+  https://registry.npmjs.org/@wllama/wllama/-/wllama-4.0.0.tgz
+  npm integrity: sha512-fIDWRlHPT9J+kLQouL0PPSVYfrnNz3WkKRA2QvJCW+gd8Fk50MNfe1tj/per7EG60CQwd8gFvaK/DoHHzttnJA==
+  MIT: wllama-LICENSE.txt
+  Includes llama.cpp (MIT): llama.cpp-LICENSE.txt
+
+lib/hashes/sha2.js, _md.js, _u64.js, utils.js
+  @noble/hashes 2.5.0. sha2.js, _md.js and _u64.js are byte-identical to the
+  published package. utils.js differs only by trailing whitespace removed on
+  two lines.
+  https://github.com/paulmillr/noble-hashes
+  MIT: noble-hashes-LICENSE.txt
+
+PLaMo GGUF weights are NOT bundled with this extension.
+The user downloads official files from pfnet on Hugging Face into browser storage.
+Their use is governed by the PLaMo Community License:
+  https://plamo.preferredai.jp/plamo-community-license/
+The translation request text is never sent during model downloads.
+
+Other dependencies and fonts: see README.txt in this directory and fonts/.

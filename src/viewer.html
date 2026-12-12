@@ -246,24 +246,68 @@
               <option value="ko">韓国語</option>
             </select>
           </span>
-          <button
-            id="startLocal"
-            class="translate-button"
-            aria-label="ローカルAIで翻訳"
-            aria-busy="false"
-            title="ローカルAIで翻訳。ブラウザ内蔵AIを使い、文章は外部に送られません。"
-          >
-            ローカルAI
-          </button>
-          <button
-            id="startGemini"
-            class="translate-button"
-            aria-label="Geminiで翻訳"
-            aria-busy="false"
-            title="Geminiで翻訳。PDF全文をGoogleへ送信します。APIキーが必要です。"
-          >
-            Gemini
-          </button>
+          <span class="engine-control">
+            <button
+              id="startLocal"
+              class="translate-button"
+              aria-label="ローカルAIで翻訳"
+              aria-busy="false"
+              title="ローカルAIで翻訳。ブラウザ内蔵AIを使い、文章は外部に送られません。"
+            >
+              ローカルAI
+            </button>
+            <button
+              id="localModels"
+              class="engine-menu-button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="localMenu"
+              aria-label="ローカルAIのエンジンを選ぶ"
+              title="ローカルAIのエンジンを選ぶ（ブラウザ内蔵AI・PLaMo）"
+            >
+              <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m7 10 5 5 5-5" />
+              </svg>
+            </button>
+            <span
+              id="localMenu"
+              class="engine-menu"
+              role="menu"
+              aria-label="ローカルAIのエンジン"
+              hidden
+            ></span>
+          </span>
+          <span class="engine-control">
+            <button
+              id="startGemini"
+              class="translate-button"
+              aria-label="Geminiで翻訳"
+              aria-busy="false"
+              title="Geminiで翻訳。PDF全文をGoogleへ送信します。APIキーが必要です。"
+            >
+              Gemini
+            </button>
+            <button
+              id="geminiModels"
+              class="engine-menu-button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="geminiMenu"
+              aria-label="Geminiのモデルを選ぶ"
+              title="Geminiのモデルを選ぶ"
+            >
+              <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m7 10 5 5 5-5" />
+              </svg>
+            </button>
+            <span
+              id="geminiMenu"
+              class="engine-menu"
+              role="menu"
+              aria-label="Geminiのモデル"
+              hidden
+            ></span>
+          </span>
           <button
             id="openSettings"
             class="icon-button"
@@ -315,7 +359,140 @@
           />
         </label>
         <p id="autoTranslateHelp" class="note">
-          ローカルAIで日本語に翻訳します。変更は次にPDFを開いたときから適用されます。
+          下の「ローカルAIの既定」で日本語に翻訳します。変更は次にPDFを開いたときから適用されます。
+        </p>
+        <div class="field">
+          <label for="localEngine">ローカルAIの既定</label>
+          <select id="localEngine">
+            <option value="chrome">ブラウザ内蔵AI</option>
+            <option value="plamo-3-translate-0.8b">
+              PLaMo 3 Translate 0.8B（約573MB）
+            </option>
+            <option value="plamo-3-translate-2b">
+              PLaMo 3 Translate 2B（約1.81GB）
+            </option>
+          </select>
+          <span class="note"
+            >PDFを開いたときの自動翻訳と、「ローカルAI」ボタンで最初に選ばれているエンジンです。ボタンの▾では、開いているPDFだけ切り替えられます。PLaMoのモデルがまだないときは、自動ではダウンロードしません。</span
+          >
+        </div>
+        <table class="engine-compare" aria-label="翻訳エンジンの比較">
+          <thead>
+            <tr>
+              <th></th>
+              <th>内蔵AI</th>
+              <th>PLaMo 0.8B</th>
+              <th>PLaMo 2B</th>
+              <th>Gemini</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th>訳の質</th>
+              <td>△</td>
+              <td>○</td>
+              <td>○</td>
+              <td>◎</td>
+            </tr>
+            <tr>
+              <th>速さ</th>
+              <td>◎</td>
+              <td>○</td>
+              <td>△</td>
+              <td>○</td>
+            </tr>
+            <tr>
+              <th>本文を外に送らない</th>
+              <td>○</td>
+              <td>○</td>
+              <td>○</td>
+              <td>×</td>
+            </tr>
+            <tr>
+              <th>パソコンの負荷</th>
+              <td>◎</td>
+              <td>△</td>
+              <td>×</td>
+              <td>◎</td>
+            </tr>
+            <tr>
+              <th>準備の手軽さ</th>
+              <td>◎</td>
+              <td>◎</td>
+              <td>◎</td>
+              <td>△</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="note">
+          ◎とても良い・○良い・△やや劣る・×劣る。速さと負荷はM5のMacBook
+          Proでの目安です。PLaMoは、数式を含む段落を原文のまま残します。準備は、PLaMoが初回のダウンロード（0.8Bは約573MB、2Bは約1.81GB）、GeminiがAPIキーの取得です（料金は使った分だけ、無料枠あり）。
+          <a
+            href="https://github.com/MurakawaTakuya/pdf-translate-viewer-chrome-extension#翻訳エンジンの比較"
+            target="_blank"
+            rel="noopener noreferrer"
+            >詳しい比較（README）</a
+          >
+        </p>
+        <h3>PLaMo ブラウザ内翻訳</h3>
+        <p class="note">
+          モデルは、ツールバーの「ローカルAI」ボタンの右にある▾で選びます。まだないモデルは、ボタンを押したときに確認してからダウンロードします。
+        </p>
+        <div class="field">
+          <span class="name">保存してあるモデル</span>
+          <div class="model-row">
+            <span>PLaMo 3 Translate 0.8B（約573MB）</span>
+            <span
+              id="plamoState-plamo-3-translate-0.8b"
+              class="note"
+              role="status"
+            ></span>
+            <button
+              type="button"
+              id="plamoRemove-plamo-3-translate-0.8b"
+              hidden
+            >
+              削除
+            </button>
+          </div>
+          <div class="model-row">
+            <span>PLaMo 3 Translate 2B（約1.81GB）</span>
+            <span
+              id="plamoState-plamo-3-translate-2b"
+              class="note"
+              role="status"
+            ></span>
+            <button type="button" id="plamoRemove-plamo-3-translate-2b" hidden>
+              削除
+            </button>
+          </div>
+          <span id="plamoResult" role="status"></span>
+        </div>
+        <details class="note">
+          <summary>ダウンロード済みのGGUFを取り込む</summary>
+          <label for="plamoFile"
+            >公式のQ4_K_Mファイル（0.8Bか2Bかは、ファイルから判別します）</label
+          >
+          <input id="plamoFile" type="file" accept=".gguf" />
+        </details>
+        <p class="note">
+          モデルは初回だけ取得します。保存後はネット接続や別サーバーなしで翻訳できます。
+          翻訳はこのブラウザの中で（GPUが使えればGPUで）実行し、本文を外部へ送信しません。
+          2Bは多くのメモリを使います。メモリ不足の場合は0.8Bを選択してください。
+        </p>
+        <p class="note">
+          モデルは<a
+            href="https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF"
+            target="_blank"
+            rel="noopener noreferrer"
+            >PFN公式配布</a
+          >から取得し、
+          <a
+            href="https://plamo.preferredai.jp/plamo-community-license/"
+            target="_blank"
+            rel="noopener noreferrer"
+            >PLaMo Community License</a
+          >に従って利用します。
         </p>
         <h3>Gemini API</h3>
 
@@ -418,7 +595,7 @@
           <span id="savedTranslationsInfo"></span>
         </div>
         <p class="note">
-          GeminiとローカルAIの訳は、PDFごとにこのブラウザの中（この拡張機能専用の保存領域）に保存し、同じPDFを開き直したときに訳し直さずに表示します。新しい順に100文書まで残します。外部には送りません。
+          Gemini・PLaMo・ブラウザ内蔵ローカルAIの訳は、PDFごとにこのブラウザの中（この拡張機能専用の保存領域）に保存し、同じPDFを開き直したときに訳し直さずに表示します。新しい順に100文書まで残します。外部には送りません。
         </p>
 
         <menu>

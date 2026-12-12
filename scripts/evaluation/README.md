@@ -141,3 +141,15 @@ node scripts/evaluation/bibliography-eval.mjs --sample scripts/evaluation/biblio
 ```
 
 Freeze (commit) a new sample before running anything on it, and keep fixes out of a sample that is used to check them. Results are appended to `OUT/results.jsonl`; a rerun retries only the runs that failed (network errors), and `OUT/report.md` is rewritten after every paper. The two committed samples and their results are summarized in [reports/bibliography-accuracy.md](../../reports/bibliography-accuracy.md).
+
+## Translation engine comparison
+
+`translation-bench/` translates the same paragraphs with the built-in Translator API, Gemini and PLaMo 0.8B / 2B through the extension's own modules, and records timings and outputs. The plan and the results are in [reports/translation-comparison.md](../../reports/translation-comparison.md).
+
+Put the PDFs in `DATA/pdf/<arXiv id>.pdf` and the plan in `DATA/plan.json`, then serve the page (cross-origin isolated, so wllama can use threads):
+
+```sh
+node scripts/evaluation/translation-bench/serve.mjs --data DATA --out OUT
+```
+
+Open `http://127.0.0.1:8766/`. The Gemini API key is typed into the page and kept only in its memory. The page keeps its own copy of the PLaMo models (its origin cannot read the extension's). Results are written to `OUT` as one JSON file per engine and paper, plus `timeline.json` for aligning `powermetrics` samples. Keep PDFs and outputs outside Git.

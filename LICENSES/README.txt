@@ -21,3 +21,10 @@ fonts/BIZUDPMincho-Regular.ttf
 fonts/BIZUDPGothic-Regular.ttf, fonts/BIZUDPGothic-Bold.ttf
   BIZ UDPGothic — Copyright 2022 The BIZ UDGothic Project Authors
   SIL Open Font License 1.1 → fonts/OFL-BIZUDGothic.txt
+
+ブラウザ内PLaMo実行に追加した依存関係
+  lib/wllama/ — @wllama/wllama 4.0.0 (MIT), llama.cpp (MIT)
+  lib/hashes/ — @noble/hashes 2.5.0 (MIT)
+  詳細とライセンスは browser-runtime-NOTICES.txt、wllama-LICENSE.txt、
+  llama.cpp-LICENSE.txt、noble-hashes-LICENSE.txt を参照してください。
+  PLaMoモデル重みは同梱しません。利用にはPLaMo Community Licenseが適用されます。

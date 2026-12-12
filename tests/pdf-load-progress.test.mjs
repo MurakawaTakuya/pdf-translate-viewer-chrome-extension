@@ -144,6 +144,8 @@ function loader({
       citationDialog: { prefetch() {} },
       // Saved translations are covered in viewer-flow; none exist here.
       loadSavedTranslations: async () => null,
+      // The default local AI is the built-in translator here.
+      isPlamoModel: () => false,
       openNativeViewer: async () => {
         nativeCalls.push("native");
       },

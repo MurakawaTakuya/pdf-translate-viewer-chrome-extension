@@ -16,7 +16,11 @@ export default [
   },
   js.configs.recommended,
   {
-    files: ["src/**/*.js", "scripts/evaluation/formats/*.js"],
+    files: [
+      "src/**/*.js",
+      "scripts/evaluation/formats/*.js",
+      "scripts/evaluation/translation-bench/*.js",
+    ],
     languageOptions: {
       globals: { ...globals.browser, chrome: "readonly", pdfjsLib: "readonly" },
     },
