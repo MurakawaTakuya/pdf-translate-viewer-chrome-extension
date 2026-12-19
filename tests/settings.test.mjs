@@ -257,7 +257,7 @@ test("a saved Gemini 4 Argon setting moves to Gemini 4 Neon before Argon is reti
   assert.equal(writes.length, 1); // Current models are not rewritten.
 });
 
-test("the model list offers Hydrogen and Neon and no longer offers Argon", async () => {
+test("the model list offers Hydrogen, Helium and Neon and no longer offers Argon", async () => {
   const html = await readFile(
     new URL("../src/viewer.html", import.meta.url),
     "utf8"
@@ -266,6 +266,7 @@ test("the model list offers Hydrogen and Neon and no longer offers Argon", async
     ([, value]) => value
   );
   assert.ok(options.includes("gemini-4-hydrogen"));
+  assert.ok(options.includes("gemini-helium"));
   assert.ok(options.includes("gemini-4-neon"));
   assert.ok(!options.includes("gemini-4-argon"));
 });
