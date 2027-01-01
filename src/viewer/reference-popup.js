@@ -229,7 +229,13 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
     try {
       paper = await lookup.find(entry.text);
     } catch (error) {
-      console.error("論文の情報を取得できませんでした", error);
+      // Chrome lists console.error among the errors of the extension. A refusal
+      // by a service is explained in the popup and is no error of this code.
+      const refused = error.spentUntil || error.status;
+      console[refused ? "info" : "error"](
+        "論文の情報を取得できませんでした",
+        error
+      );
       // Trying again is useless until the budget is back.
       const spent = error.spentUntil - Date.now() > 60_000;
       if (current())
