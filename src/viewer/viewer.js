@@ -37,6 +37,7 @@ import { citationGroups, citedText } from "../pdf/citation-marks.js";
 import { segmentBox } from "../pdf/text-lines.js";
 import { createReferenceLookup } from "../citations/reference-lookup.js";
 import { createReferencePopup } from "./reference-popup.js";
+import { createReturnButton } from "./return-button.js";
 import { resolvePdfSource, viewerDestinationUrl } from "./pdf-source.js";
 import { createPaperTitle } from "./paper-title.js";
 import { confirmDialog } from "./confirm-dialog.js";
@@ -119,6 +120,12 @@ const referencePopup = createReferencePopup({
   window,
   lookup: createReferenceLookup(),
   goToEntry: (entry) => goToReference(entry),
+});
+const returnButton = createReturnButton({
+  document,
+  window,
+  rows: () => state.rows,
+  boxOf: (r) => (viewSel.value === "ja" ? r.right : r.left),
 });
 
 let statusTimer;
@@ -724,6 +731,9 @@ $("#pageNumber").onkeydown = (e) => {
   updatePageNavigation();
 };
 window.addEventListener("scroll", schedulePageNavigation, { passive: true });
+window.addEventListener("scroll", () => returnButton.scrolled(), {
+  passive: true,
+});
 updatePageNavigation();
 
 // ブラウザのズーム（Ctrl＋ホイール）や別の画面への移動で解像度が変わったら描き直す
@@ -1081,7 +1091,9 @@ function goToReference(entry) {
       marks.push(mark);
     }
   }
+  returnButton.remember();
   marks[viewSel.value === "ja" ? 1 : 0].scrollIntoView({ block: "center" });
+  returnButton.show();
   setTimeout(() => marks.forEach((mark) => mark.remove()), 2500);
 }
 

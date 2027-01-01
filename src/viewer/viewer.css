@@ -1129,6 +1129,35 @@ body[data-selecting] .link-layer span {
   }
 }
 
+/* 「参考文献を見る」のあと、引用の位置に戻るボタン */
+.return-bar {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  z-index: 9;
+  display: flex;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: 0 4px 16px #0005;
+}
+.return-bar button {
+  padding: 8px 6px 8px 16px;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.return-bar button + button {
+  padding: 8px 14px 8px 8px;
+  color: inherit;
+}
+.return-bar button:hover {
+  text-decoration: underline;
+}
+
 .reference-popup {
   position: absolute;
   z-index: 8; /* 紙面の上、ツールバー（10）の下 */
