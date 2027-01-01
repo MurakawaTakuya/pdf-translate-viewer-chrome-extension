@@ -58,6 +58,13 @@ function boundingBox(points, viewport) {
   };
 }
 
+// Whether a box continues the line of another one, or is on the line after it.
+function follows(before, box) {
+  const down = box.top + box.height / 2 - (before.top + before.height / 2);
+  return Math.abs(down) < Math.max(before.height, box.height) * 2;
+}
+
+// Links as { url, boxes }, with one box per line of the page.
 export function annotationLinks(annotations, viewport) {
   const links = [];
   for (const a of annotations) {
@@ -77,8 +84,12 @@ export function annotationLinks(annotations, viewport) {
         [x1, y1],
       ]);
     }
-    for (const quad of quads)
-      links.push({ url, ...boundingBox(quad, viewport) });
+    const boxes = quads.map((quad) => boundingBox(quad, viewport));
+    // LaTeX writes a separate annotation for every line of a broken URL.
+    const before = links.at(-1);
+    if (before?.url === url && follows(before.boxes.at(-1), boxes[0]))
+      before.boxes.push(...boxes);
+    else links.push({ url, boxes });
   }
   return links;
 }
@@ -169,7 +180,7 @@ function segmentBox(line, start, end, viewport, measure) {
   return boundingBox(points, viewport);
 }
 
-// Links for the URLs printed on the page, one array of line pieces per URL.
+// Links for the URLs that are printed on the page.
 export function printedLinks(items, viewport, measure = (s) => s.length) {
   const links = [];
   const lines = textLines(items);
@@ -187,12 +198,12 @@ export function printedLinks(items, viewport, measure = (s) => s.length) {
       last.text = trimUrl(last.text);
       const url = safeUrl(printed(pieces.map((p) => p.text).join("")));
       if (!url) continue;
-      links.push(
-        pieces.map(({ line, start, text }) => ({
-          url,
-          ...segmentBox(line, start, start + text.length, viewport, measure),
-        }))
-      );
+      links.push({
+        url,
+        boxes: pieces.map(({ line, start, text }) =>
+          segmentBox(line, start, start + text.length, viewport, measure)
+        ),
+      });
     }
   });
   return links;
@@ -201,10 +212,11 @@ export function printedLinks(items, viewport, measure = (s) => s.length) {
 // The PDF's own links win; printed URLs fill in where it has none.
 export function pageLinks(annotations, items, viewport, measure) {
   const own = annotationLinks(annotations, viewport);
-  const covered = (link) => {
-    const x = link.left + link.width / 2,
-      y = link.top + link.height / 2;
-    return own.some(
+  const ownBoxes = own.flatMap((link) => link.boxes);
+  const covered = (box) => {
+    const x = box.left + box.width / 2,
+      y = box.top + box.height / 2;
+    return ownBoxes.some(
       (o) =>
         x >= o.left &&
         x <= o.left + o.width &&
@@ -214,9 +226,9 @@ export function pageLinks(annotations, items, viewport, measure) {
   };
   return [
     ...own,
-    ...printedLinks(items, viewport, measure)
-      .filter((pieces) => !pieces.some(covered))
-      .flat(),
+    ...printedLinks(items, viewport, measure).filter(
+      (link) => !link.boxes.some(covered)
+    ),
   ];
 }
 
@@ -266,9 +278,14 @@ export function createLinkLayer(document, links) {
   const layer = document.createElement("div");
   layer.className = "link-layer";
   for (const link of links) {
+    // One link holds all its lines, so that hovering one highlights them all.
     const a = createLink(document, link.url);
-    for (const side of ["left", "top", "width", "height"])
-      a.style[side] = link[side] + "px";
+    for (const box of link.boxes) {
+      const line = document.createElement("span");
+      for (const side of ["left", "top", "width", "height"])
+        line.style[side] = box[side] + "px";
+      a.append(line);
+    }
     layer.append(a);
   }
   return layer;
