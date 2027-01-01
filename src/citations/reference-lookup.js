@@ -1,5 +1,7 @@
-// Finds the paper that an entry of a bibliography means, at OpenAlex. Only its
-// title or its DOI / arXiv ID is sent, never the text of the PDF.
+// Finds the paper that an entry of a bibliography means: at OpenAlex, which has
+// the most about it but allows a network only some 100 searches a day, then at
+// arXiv and at Crossref. Only the title or the DOI / arXiv ID of the entry is
+// sent, never the text of the PDF.
 import { firstAuthor } from "../pdf/citation-marks.js";
 import { decodeHtml } from "./local-citations.js";
 
@@ -179,7 +181,9 @@ export function paperFromWorks(works, arxiv) {
     year: main.publication_year || null,
     abstract:
       sorted
-        .map((work) => abstractText(work.abstract_inverted_index))
+        .map(
+          (work) => work.abstract || abstractText(work.abstract_inverted_index)
+        )
         .find(Boolean) || "",
     citedBy: main.cited_by_count ?? null,
     url:
@@ -196,6 +200,58 @@ export function arxivAbstract(html) {
     html
   );
   return plain(meta?.[1]);
+}
+
+// The answers of arXiv and Crossref in the form of OpenAlex's works, so that
+// one check and one view serve all three.
+export function arxivWorks(atom) {
+  return [...atom.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].flatMap(
+    ([, entry]) => {
+      const text = (tag) =>
+        plain(
+          new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`).exec(entry)?.[1]
+        );
+      const id = /arxiv\.org\/abs\/(.+?)(?:v\d+)?$/.exec(text("id"))?.[1];
+      if (!id) return [];
+      return [
+        {
+          type: "preprint",
+          display_name: text("title"),
+          doi: `https://doi.org/10.48550/arxiv.${id}`,
+          publication_year: Number(text("published").slice(0, 4)) || null,
+          authorships: [...entry.matchAll(/<name>([^<]*)<\/name>/g)].map(
+            ([, name]) => ({ author: { display_name: plain(name) } })
+          ),
+          primary_location: {
+            landing_page_url: `https://arxiv.org/abs/${id}`,
+            source: { display_name: "arXiv" },
+          },
+          abstract: text("summary"),
+        },
+      ];
+    }
+  );
+}
+
+export function crossrefWorks(items) {
+  return items.map((item) => ({
+    type: item.type,
+    display_name: [item.title?.[0], item.subtitle?.[0]]
+      .filter(Boolean)
+      .join(": "),
+    doi: `https://doi.org/${item.DOI}`,
+    publication_year: item.issued?.["date-parts"]?.[0]?.[0] || null,
+    authorships: (item.author || []).map(({ given, family, name }) => ({
+      author: {
+        display_name: [given, family].filter(Boolean).join(" ") || name,
+      },
+    })),
+    primary_location: {
+      source: { display_name: plain(item["container-title"]?.[0]) },
+    },
+    cited_by_count: item["is-referenced-by-count"],
+    abstract: plain(item.abstract).replace(/^abstract[:.]?\s+/i, ""),
+  }));
 }
 
 const FIELDS =
@@ -216,34 +272,90 @@ export function createReferenceLookup({
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response;
   }
-  async function request(path, parameters = {}) {
-    const url = new URL("https://api.openalex.org/works" + path);
-    url.searchParams.set("select", FIELDS);
+  const address = (base, parameters) => {
+    const url = new URL(base);
     for (const [key, value] of Object.entries(parameters))
       url.searchParams.set(key, value);
-    return (await get(url.href, "application/json"))?.json();
-  }
-  // Every record goes through the same check, also one found by its identifier:
-  // a bibliography can have a wrong one.
-  const paperOf = (records, title, text) => {
-    const { works, exact } = matchingWorks(records, title, text);
-    const paper = paperFromWorks(works, referenceIds(text).arxiv);
-    return paper && { ...paper, exact };
+    return url.href;
   };
+  async function openAlex(path, parameters = {}) {
+    const url = address("https://api.openalex.org/works" + path, {
+      select: FIELDS,
+      ...parameters,
+    });
+    return (await get(url, "application/json"))?.json();
+  }
+  // Each source gives the works that could be the paper, one search at a time.
+  const SOURCES = {
+    openAlex: [
+      async ({ title }) =>
+        title &&
+        (await openAlex("", { search: title, "per-page": "10" }))?.results,
+      async ({ arxiv, doi }) => {
+        const id = doi || (arxiv && `10.48550/arxiv.${arxiv}`);
+        return id && [await openAlex("/doi:" + encodeURI(id))];
+      },
+    ],
+    arxiv: [
+      async ({ title, arxiv }) => {
+        const words = title.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+        if (!arxiv && !words) return [];
+        const url = address("https://export.arxiv.org/api/query", {
+          max_results: "5",
+          ...(arxiv ? { id_list: arxiv } : { search_query: `ti:"${words}"` }),
+        });
+        const response = await get(url, "application/atom+xml");
+        return response && arxivWorks(await response.text());
+      },
+    ],
+    crossref: [
+      async ({ title }) => {
+        if (!title) return [];
+        const url = address("https://api.crossref.org/works", {
+          "query.bibliographic": title,
+          rows: "5",
+          select:
+            "DOI,title,subtitle,type,author,container-title,issued,is-referenced-by-count,abstract",
+        });
+        const response = await get(url, "application/json");
+        return response && crossrefWorks((await response.json()).message.items);
+      },
+    ],
+  };
+  let openAlexSpent = false; // its budget for today; asking again is useless
   async function look(text) {
     const title = referenceTitle(text);
-    if (title) {
-      const result = await request("", { search: title, "per-page": "10" });
-      const paper = paperOf(result?.results || [], title, text);
-      if (paper) return paper;
+    const ids = referenceIds(text);
+    let failure = null,
+      answers = 0;
+    for (const [name, searches] of Object.entries(SOURCES)) {
+      if (name === "openAlex" && openAlexSpent) continue;
+      try {
+        for (const search of searches) {
+          // Every record goes through the same check, also one found by its
+          // identifier: a bibliography can have a wrong one.
+          const records = (await search({ title, ...ids })) || [];
+          const { works, exact } = matchingWorks(
+            records.filter(Boolean),
+            title,
+            text
+          );
+          if (works.length)
+            return { ...paperFromWorks(works, ids.arxiv), exact };
+        }
+        answers++;
+      } catch (error) {
+        if (name === "openAlex" && error.message === "HTTP 429")
+          openAlexSpent = true;
+        else failure = error;
+      }
     }
-    const { arxiv, doi } = referenceIds(text);
-    const id = doi || (arxiv && `10.48550/arxiv.${arxiv}`);
-    const work = id && (await request("/doi:" + encodeURI(id)));
-    return work ? paperOf([work], title, text) : null;
+    // "Not found" is only true when the others could be asked.
+    if (failure || !answers) throw failure || new Error("HTTP 429");
+    return null;
   }
   return {
-    // The paper, or null when OpenAlex has none that surely is this entry.
+    // The paper, or null when no source has one that surely is this entry.
     find(text) {
       if (!found.has(text))
         found.set(
