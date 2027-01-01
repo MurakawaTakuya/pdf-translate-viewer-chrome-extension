@@ -271,6 +271,7 @@ async function viewer(
     createPdfLoadProgress,
     createReferenceLookup: () => ({}),
     createReferencePopup: () => ({ close() {}, contains: () => false }),
+    createReturnButton: () => ({ scrolled() {} }),
     horizontalZoomShift,
     verticalZoomShift,
     toRuns,
