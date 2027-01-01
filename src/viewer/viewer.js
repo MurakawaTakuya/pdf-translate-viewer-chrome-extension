@@ -87,7 +87,10 @@ const state = {
   exporting: false,
   name: "document.pdf",
   zoom: Number(localStorage.getItem("zoom")) || 1, // ユーザーが選んだ倍率
-  fitMode: null, // width / height。手動の倍率変更で解除する
+  // width / height。次に開くPDFにも引き継ぎ、手動の倍率変更で解除する
+  fitMode:
+    ["width", "height"].find((m) => m === localStorage.getItem("fitMode")) ??
+    null,
   fit: 2, // 片側だけ表示するときに画面幅に合わせる倍率（buildRows で計算）
   spread: localStorage.getItem("spread") === "1", // 片側表示で2ページを横に並べる
   settings: await loadSettings(),
@@ -304,6 +307,7 @@ function applyZoom(anchor = null, { deferRender = false } = {}) {
     String(state.fitMode === "height")
   );
   localStorage.setItem("zoom", state.zoom);
+  localStorage.setItem("fitMode", state.fitMode ?? "");
   if (anchor) {
     const rect = anchor.element.getBoundingClientRect();
     scrollTo(
@@ -889,11 +893,14 @@ async function buildRows() {
     setRowWidth(r, inner);
     state.rows.push(r);
     io.observe(row);
+    // 前のPDFから引き継いだフィットは、全ページの読み込みを待たずに合わせる
+    if (i === 1 && state.fitMode) fitToViewport(state.fitMode);
   }
   alignSpread(inner);
   updatePageNavigation(1);
   schedulePageNavigation();
-  if (state.fitMode) fitToViewport(state.fitMode);
+  // 読み込みの間にスクロールしていても、ページの先頭へは戻さない
+  if (state.fitMode) fitToViewport(state.fitMode, currentFitRow(), false);
 }
 
 function makePage(vp, cls) {
