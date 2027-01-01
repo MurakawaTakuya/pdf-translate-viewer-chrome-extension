@@ -582,20 +582,42 @@ function finishZoomGesture() {
   applyZoom();
 }
 
+// トラックパッドのピンチも、ctrlKeyの付いたwheelとして届く。Ctrlキーを押しながらの
+// スクロールでは拡大縮小しないので、本物のキーが押されているかを別に覚えておく。
+// ほかの枠にフォーカスがあるとキーのイベントは来ないため、ポインターの修飾キーも見る
+let controlHeld = false;
+for (const type of ["keydown", "keyup"])
+  window.addEventListener(type, (e) => {
+    if (e.key === "Control") controlHeld = type === "keydown";
+  });
+for (const type of ["pointermove", "pointerdown"])
+  window.addEventListener(type, (e) => {
+    controlHeld = !!e.ctrlKey;
+  });
+window.addEventListener("blur", () => {
+  controlHeld = false;
+});
+
 window.addEventListener(
   "wheel",
   (e) => {
     if (!state.pdf || (!e.ctrlKey && !e.metaKey)) return;
     e.preventDefault();
-    if (e.target?.closest?.("dialog[open]") || !e.deltaY) return;
-    startZoomGesture(e);
-    wheelZoom +=
-      e.deltaY *
-      (e.deltaMode === 1
+    if (e.target?.closest?.("dialog[open]")) return;
+    const unit =
+      e.deltaMode === 1
         ? 16
         : e.deltaMode === 2
           ? document.documentElement.clientHeight
-          : 1);
+          : 1;
+    if (e.ctrlKey && controlHeld) {
+      // Chromeは、ctrlKeyの付いたwheelではスクロールしない
+      window.scrollBy((e.deltaX || 0) * unit, e.deltaY * unit);
+      return;
+    }
+    if (!e.deltaY) return;
+    startZoomGesture(e);
+    wheelZoom += e.deltaY * unit;
     clearTimeout(zoomSettleTimer);
     zoomSettleTimer = setTimeout(finishZoomGesture, ZOOM_SETTLE_MS);
     if (wheelZoomFrame !== null) return;

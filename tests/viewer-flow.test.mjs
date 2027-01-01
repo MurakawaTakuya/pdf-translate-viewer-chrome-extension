@@ -143,7 +143,8 @@ async function viewer(
     createTextNode: (textContent) => ({ textContent }),
   };
   const window = {
-    addEventListener: (event, callback) => listeners.set(event, callback),
+    addEventListener: (event, callback) =>
+      listeners.set(event, [...(listeners.get(event) || []), callback]),
   };
   window.top = window;
   const context = {
@@ -167,10 +168,18 @@ async function viewer(
     },
     location: { search: "" },
     scrollCalls,
-    dispatchResize: () => listeners.get("resize")?.(),
-    dispatchScroll: () => listeners.get("scroll")?.(),
-    dispatchKey: (event) => listeners.get("keydown")?.(event),
-    dispatchWheel: (event) => listeners.get("wheel")?.(event),
+    dispatchResize: () =>
+      listeners.get("resize")?.forEach((callback) => callback()),
+    dispatchScroll: () =>
+      listeners.get("scroll")?.forEach((callback) => callback()),
+    dispatchKey: (event) =>
+      listeners.get("keydown")?.forEach((callback) => callback(event)),
+    dispatchKeyUp: (event) =>
+      listeners.get("keyup")?.forEach((callback) => callback(event)),
+    dispatchPointerMove: (event) =>
+      listeners.get("pointermove")?.forEach((callback) => callback(event)),
+    dispatchWheel: (event) =>
+      listeners.get("wheel")?.forEach((callback) => callback(event)),
     dispatchRuntimeMessage: (...args) =>
       listeners.get("runtimeMessage")?.(...args),
     dispatchPageFrames: () => {
@@ -320,7 +329,7 @@ async function viewer(
       exportedPdfs.push({ mode, texts: rows.map((r) => r.blocks.map((b) => b.ja ?? null)) });
       return new Uint8Array([9, 9, 9]);
     };
-    return { reloadSaved: () => (savedTranslations = loadSavedTranslations()), flushSavedTranslations, state, buildRows, autoTranslateOnOpen, start, enqueue, enqueueVisiblePages, translateAll, redoBlock, translateBlockWithGemini, cancelBlockGemini, showTools, blockGeminiButton:blockGeminiBtn, redoButton:redoBtn, tools, createdElements, savedFiles, document, element: $, resize: dispatchResize, headerResize: dispatchHeaderResize, scroll: dispatchScroll, key: dispatchKey, wheel: dispatchWheel, flushPageFrames: dispatchPageFrames, scrollCalls, scrollY: () => scrollY, goToPage, updatePageNavigation, status: () => $('#status').textContent, startButton: $('#startGemini'), localButton: $('#startLocal'), settingsButton: $('#openSettings'), beginTranslation, finishZoomGesture, rendering, window, viewSelect: viewSel };
+    return { reloadSaved: () => (savedTranslations = loadSavedTranslations()), flushSavedTranslations, state, buildRows, autoTranslateOnOpen, start, enqueue, enqueueVisiblePages, translateAll, redoBlock, translateBlockWithGemini, cancelBlockGemini, showTools, blockGeminiButton:blockGeminiBtn, redoButton:redoBtn, tools, createdElements, savedFiles, document, element: $, resize: dispatchResize, headerResize: dispatchHeaderResize, scroll: dispatchScroll, key: dispatchKey, keyUp: dispatchKeyUp, pointerMove: dispatchPointerMove, wheel: dispatchWheel, flushPageFrames: dispatchPageFrames, scrollCalls, scrollY: () => scrollY, goToPage, updatePageNavigation, status: () => $('#status').textContent, startButton: $('#startGemini'), localButton: $('#startLocal'), settingsButton: $('#openSettings'), beginTranslation, finishZoomGesture, rendering, window, viewSelect: viewSel };
   `
     );
   context.elementStub = element;
@@ -336,7 +345,8 @@ async function viewer(
   api.sourceTextCalls = sourceTextCalls;
   api.zoomSaves = zoomSaves;
   api.chrome = context.chrome;
-  api.pointerDown = (event) => listeners.get("pointerdown")?.(event);
+  api.pointerDown = (event) =>
+    listeners.get("pointerdown")?.forEach((callback) => callback(event));
   api.runtimeMessage = context.dispatchRuntimeMessage;
   api.state.pdf = {};
   api.state.rows = [1, 2, 3].map((index) => ({
@@ -1360,6 +1370,50 @@ test("the fit chosen in one PDF is used for the next one until the zoom is chang
   assert.equal((await open()).state.fitMode, null);
   saved.set("fitMode", "diagonal"); // never trust a stored value
   assert.equal((await open()).state.fitMode, null);
+});
+
+test("scrolling with the Ctrl key held scrolls, while a pinch still zooms", async () => {
+  const api = await viewer();
+  fitFixture(api);
+  const scrolled = [];
+  api.window.scrollBy = (x, y) => scrolled.push([x, y]);
+  let prevented = 0;
+  const wheel = (changes) => {
+    api.wheel({
+      ctrlKey: true,
+      deltaX: 0,
+      deltaY: -40,
+      deltaMode: 0,
+      preventDefault: () => prevented++,
+      ...changes,
+    });
+    api.flushPageFrames();
+    api.finishZoomGesture();
+  };
+  // A pinch comes as a wheel event with ctrlKey, but without the key.
+  wheel();
+  const pinched = api.state.zoom;
+  assert.ok(pinched > 1);
+  api.key({ key: "Control", ctrlKey: true });
+  wheel();
+  wheel({ deltaX: 3, deltaY: 2, deltaMode: 1 });
+  assert.equal(api.state.zoom, pinched);
+  assert.deepEqual(scrolled, [
+    [0, -40],
+    [48, 32],
+  ]);
+  api.keyUp({ key: "Control" });
+  wheel();
+  assert.ok(api.state.zoom > pinched);
+  // The key went to another frame: the pointer tells that it is held.
+  const zoom = api.state.zoom;
+  api.pointerMove({ ctrlKey: true });
+  wheel();
+  assert.equal(api.state.zoom, zoom);
+  api.pointerMove({ ctrlKey: false });
+  wheel({ ctrlKey: false, metaKey: true });
+  assert.ok(api.state.zoom > zoom);
+  assert.equal(prevented, 6); // the browser never zooms the page itself
 });
 
 test("page arrows and page input move through the original PDF page numbers without translation requests", async (t) => {
