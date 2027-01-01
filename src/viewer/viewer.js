@@ -25,7 +25,18 @@ import { toRuns } from "../pdf/math.js";
 import { disableNativeZoom } from "./native-zoom.js";
 import { createCitationDialog } from "../citations/citation-ui.js";
 import { createSourceTextLayer } from "./source-text.js";
-import { createLink, createLinkLayer, linkedText, pageLinks } from "./links.js";
+import {
+  createCitation,
+  createLink,
+  createLinkLayer,
+  linkedText,
+  pageLinks,
+} from "./links.js";
+import { loadDocumentReferences } from "../pdf/document-references.js";
+import { citationGroups, citedText } from "../pdf/citation-marks.js";
+import { segmentBox } from "../pdf/text-lines.js";
+import { createReferenceLookup } from "../citations/reference-lookup.js";
+import { createReferencePopup } from "./reference-popup.js";
 import { resolvePdfSource, viewerDestinationUrl } from "./pdf-source.js";
 import { createPaperTitle } from "./paper-title.js";
 import { confirmDialog } from "./confirm-dialog.js";
@@ -103,6 +114,12 @@ state.plamoModel = null;
 let pageNavigationFrame = null;
 let citationDialog = null;
 let autoTranslatePending = true;
+const referencePopup = createReferencePopup({
+  document,
+  window,
+  lookup: createReferenceLookup(),
+  goToEntry: (entry) => goToReference(entry),
+});
 
 let statusTimer;
 // actions: 文の下に並べるもの。{ detail } は補足の1行、{ label, title, run } はボタン、
@@ -292,6 +309,7 @@ function applyZoom(anchor = null, { deferRender = false } = {}) {
     pagesEl.classList.remove("zoom-preview");
     gesture.resolve();
   }
+  referencePopup.close(); // 引用番号の位置が変わる
   const ratio = anchor
     ? null
     : scrollY / Math.max(1, document.documentElement.scrollHeight);
@@ -949,27 +967,100 @@ function measureText(text) {
   return textMeasure.measureText(text).width;
 }
 
-// URLを押せるようにする。ページの画像を待たせないよう、描画とは別に読み込んで重ねる
+// 紙面のリンクを置くレイヤー。訳文の側では、原文が見えているところだけで押せるように、
+// ブロックの下に敷く
+function addToLinkLayers(r, add) {
+  if (!r.linkLayer) {
+    r.sourceLinkLayer = createLinkLayer(document);
+    r.linkLayer = createLinkLayer(document);
+    r.left.append(r.sourceLinkLayer);
+    r.dstLayer.prepend(r.linkLayer);
+  }
+  for (const layer of [r.sourceLinkLayer, r.linkLayer]) layer.append(...add());
+  // 先に描いた訳文も、ページのリンクや引用と照らし合わせて付け直す
+  for (const [b, el] of r.blockEls || [])
+    if (typeof b.ja === "string" && !el._unfilled) renderRuns(el, b.ja);
+}
+
+// URLと引用番号を押せるようにする。ページの画像を待たせないよう、描画とは別に読み込んで重ねる
 function showLinks(r) {
   r.linksP ??= (async () => {
     const [annotations, content] = await Promise.all([
       r.page.getAnnotations(),
       r.page.getTextContent(),
     ]);
-    r.links = pageLinks(annotations, content.items, r.vp, measureText);
-    if (!r.links.length) return;
-    r.left.append(createLinkLayer(document, r.links));
-    // 訳文の側では、原文が見えているところだけで押せるように、ブロックの下に敷く
-    r.linkLayer = createLinkLayer(document, r.links);
-    r.dstLayer.prepend(r.linkLayer);
-    // 先に描いた訳文のURLも、ページのリンクと照らし合わせて付け直す
-    for (const [b, el] of r.blockEls || [])
-      if (typeof b.ja === "string" && !el._unfilled) renderRuns(el, b.ja);
+    if (!r.links) {
+      r.links = pageLinks(annotations, content.items, r.vp, measureText);
+      if (r.links.length)
+        addToLinkLayers(r, () => [
+          ...createLinkLayer(document, r.links).childNodes,
+        ]);
+    }
+    // 参考文献の一覧は、全ページの文字を読むので、URLより遅れて使えるようになる
+    const found = await documentReferences();
+    if (!found) return;
+    r.citations = citationGroups({
+      lines: found.lines[r.index - 1],
+      annotations,
+      references: found.references,
+      entryOf: found.entryOf,
+      page: r.index - 1,
+      viewport: r.vp,
+      measure: measureText,
+    });
+    if (r.citations.length)
+      addToLinkLayers(r, () =>
+        r.citations.flatMap((group) =>
+          group.marks.map(({ index, boxes }) =>
+            createCitation(document, { group, index, boxes }, openCitation)
+          )
+        )
+      );
   })().catch((error) => {
     r.linksP = null; // 次に描くときにもう一度読む
     console.error("リンクを読み込めませんでした", error);
   });
   return r.linksP;
+}
+
+// ---------- 本文の引用番号 → 論文の情報 ----------
+let documentReferencesP = null;
+function documentReferences() {
+  documentReferencesP ??= loadDocumentReferences(state.pdf).catch((error) => {
+    console.error("参考文献の一覧を読み込めませんでした", error);
+    return null;
+  });
+  return documentReferencesP;
+}
+
+function openCitation(group, index, element) {
+  // 行をまたぐ引用では、最後の行の下に出す（紙面の上では、行ごとの枠が子にある）
+  const lines = (element.lastElementChild || element).getClientRects();
+  referencePopup.open(group, index, {
+    rect: lines[lines.length - 1],
+    top: $("header").getBoundingClientRect().bottom,
+    from: element,
+  });
+}
+
+// 参考文献の一覧の、その文献のところへ動かして、しばらく色を付ける
+function goToReference(entry) {
+  const marks = [];
+  for (const { page, line } of entry.lines) {
+    const r = state.rows[page];
+    if (!r) return; // まだ読み込んでいないページ
+    const box = segmentBox(line, 0, line.text.length, r.vp, measureText);
+    for (const side of [r.left, r.right]) {
+      const mark = document.createElement("div");
+      mark.className = "reference-flash";
+      for (const name of ["left", "top", "width", "height"])
+        mark.style[name] = box[name] + "px";
+      side.append(mark);
+      marks.push(mark);
+    }
+  }
+  marks[viewSel.value === "ja" ? 1 : 0].scrollIntoView({ block: "center" });
+  setTimeout(() => marks.forEach((mark) => mark.remove()), 2500);
 }
 
 // 左に原文を描画し、右にはその複製を置く（翻訳したブロックだけ上から差し替える）
@@ -1314,15 +1405,20 @@ function markFailed(el, b) {
   el.classList.add("off");
 }
 
-// 訳文を描く。$…$ の数式は記号に直し、下付き・上付きは小さい文字にする。URLはリンクにする
+// 訳文を描く。$…$ の数式は記号に直し、下付き・上付きは小さい文字にする。
+// URLはリンクに、引用番号は論文の情報を開くボタンにする
 function renderRuns(el, text) {
   el.replaceChildren(
     ...toRuns(text).flatMap((run) => {
       if (!run.s)
-        return linkedText(run.t, el._row?.links).map((part) =>
+        return linkedText(run.t, el._row?.links).flatMap((part) =>
           part.url
             ? createLink(document, part.url, part.text)
-            : document.createTextNode(part.text)
+            : citedText(part.text, el._row?.citations).map((piece) =>
+                piece.group
+                  ? createCitation(document, piece, openCitation)
+                  : document.createTextNode(piece.text)
+              )
         );
       const e = document.createElement(run.s); // <sub> / <sup>
       e.textContent = run.t;
@@ -3175,7 +3271,16 @@ $("#cite").onclick = () => {
   closeDownloadMenu();
   return citationDialog.open();
 };
+// 文字をドラッグで選んでいる間は、紙面のリンクがマウスを受け取らないようにする。
+// 受け取ると、リンクの上を通ったときに選択範囲がページの終わりまで飛ぶ
+for (const type of ["pointerup", "pointercancel", "dragend"])
+  window.addEventListener(type, () => {
+    delete document.body.dataset.selecting;
+  });
 window.addEventListener("pointerdown", (e) => {
+  if (!e.target?.closest?.(".link-layer"))
+    document.body.dataset.selecting = "on";
+  if (!referencePopup.contains(e.target)) referencePopup.close();
   if (!$("#downloadMenu").hidden && !e.target?.closest?.(".download-control"))
     closeDownloadMenu();
   if (!e.target?.closest?.(".engine-control")) {
@@ -3185,6 +3290,7 @@ window.addEventListener("pointerdown", (e) => {
 });
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    referencePopup.close({ focus: true });
     closeDownloadMenu();
     ++modelMenuRequest;
     closeModelMenus();
