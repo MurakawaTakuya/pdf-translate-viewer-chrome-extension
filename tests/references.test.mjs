@@ -124,6 +124,15 @@ test("author-year entries are found through the destinations of the PDF", () => 
   const [ke, ravi] = references.lists[0].entries;
   assert.deepEqual(entryName(ke), { name: "Ke", year: "2023a" });
   assert.deepEqual(entryName(ravi), { name: "Ravi", year: "2024" });
+  for (const [text, name] of [
+    ["J. Edward Hu, Yelong Shen. Lora. 2021.", "Hu"],
+    ["Diederik P. Kingma and Jimmy Ba. Adam. 2015.", "Kingma"],
+    ["Alain, G. and Bengio, Y. Probes. 2017.", "Alain"],
+    ["H.-Y. Lee. A title. 2020.", "Lee"],
+    ["Xu J, Li K. A title. 2020.", "Xu"],
+    ["OpenAI. Gpt-4 technical report, 2023.", "OpenAI"],
+  ])
+    assert.equal(entryName({ text }).name, name);
   // The name and the year are links of their own; one citation follows another.
   const groups = citationGroups({
     lines: pages[0],

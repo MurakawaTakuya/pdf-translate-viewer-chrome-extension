@@ -169,6 +169,15 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
           .join(" ・ ")
       )
     );
+    // The reader can tell whether a title that differs is the same paper.
+    if (!paper.exact)
+      body.append(
+        element(
+          "p",
+          "reference-note",
+          `PDFの文献とは題名が少し違います。PDFの記載: ${entry.text}`
+        )
+      );
     return body;
   }
 

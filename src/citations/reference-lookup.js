@@ -1,6 +1,6 @@
 // Finds the paper that an entry of a bibliography means, at OpenAlex. Only its
 // title or its DOI / arXiv ID is sent, never the text of the PDF.
-import { titlesAgree } from "./citations.js";
+import { firstAuthor } from "../pdf/citation-marks.js";
 import { decodeHtml } from "./local-citations.js";
 
 const INITIALS = "\\p{Lu}\\p{Ll}?\\.(?:[ -]*\\p{Lu}\\p{Ll}?\\.)*";
@@ -89,21 +89,49 @@ const webUrl = (value) => {
 
 const NOT_PAPERS = ["peer-review", "paratext", "erratum", "retraction"];
 
-// Works that are the paper of the entry: the same title, and a first author
-// that the entry names. Preprint and published versions are separate works.
+const letters = (text) => normalized(text).replace(/[^\p{L}\p{N}]+/gu, "");
+const names = (text) => normalized(text).match(/\p{L}{2,}/gu) || [];
+const arxivOf = (work) =>
+  [work.doi, ...(work.locations || []).map((l) => l?.landing_page_url)]
+    .map((url) => /arxiv[./](?:abs\/)?(\d{4}\.\d{4,5})/i.exec(url)?.[1])
+    .find(Boolean);
+
+// How far a record is the paper of an entry: "same", "subtitle" when one of
+// the titles only lacks the subtitle of the other, or null. A longer title
+// alone is another paper: "Simple online and realtime tracking" and "… with a
+// deep association metric" even share an author.
+export function sameness(work, title, text) {
+  const ids = referenceIds(text);
+  const sameId =
+    (ids.arxiv && ids.arxiv === arxivOf(work)) ||
+    (ids.doi && work.doi?.toLowerCase().endsWith("/" + ids.doi.toLowerCase()));
+  // Databases turn some names around, so any part of the name may agree.
+  const printed = names(firstAuthor(text));
+  const sameAuthor = names(
+    plain(work.authorships?.[0]?.author?.display_name)
+  ).some((name) => printed.includes(name));
+  if (!sameId && !sameAuthor) return null;
+  const found = plain(work.display_name);
+  if (title && letters(found) === letters(title)) return "same";
+  // arXiv papers change their titles; with the ID and the author it is the same.
+  if (sameId && sameAuthor) return "subtitle";
+  const [short, long] =
+    found.length < title.length ? [found, title] : [title, found];
+  const main = long.split(/\s*[:–—(]|\s-\s|\.\s/)[0];
+  return letters(short).length >= 15 && letters(main) === letters(short)
+    ? "subtitle"
+    : null;
+}
+
+// The works that are the paper of the entry. Its preprint and its published
+// version are separate works. Near matches count only when there is no other.
 export function matchingWorks(works, title, text) {
-  const entry = ` ${normalized(text).replace(/[^\p{L}]+/gu, " ")} `;
-  return works.filter((work) => {
-    if (NOT_PAPERS.includes(work.type)) return false;
-    if (!titlesAgree(plain(work.display_name), [title])) return false;
-    const author = work.authorships?.[0]?.author?.display_name;
-    const family =
-      author &&
-      normalized(author)
-        .match(/\p{L}+/gu)
-        ?.at(-1);
-    return !family || entry.includes(` ${family} `);
-  });
+  const papers = works.filter((work) => !NOT_PAPERS.includes(work.type));
+  for (const wanted of ["same", "subtitle"]) {
+    const found = papers.filter((w) => sameness(w, title, text) === wanted);
+    if (found.length) return { works: found, exact: wanted === "same" };
+  }
+  return { works: [], exact: false };
 }
 
 // What the popup shows, from the versions of one paper: the most cited one,
@@ -195,17 +223,24 @@ export function createReferenceLookup({
       url.searchParams.set(key, value);
     return (await get(url.href, "application/json"))?.json();
   }
+  // Every record goes through the same check, also one found by its identifier:
+  // a bibliography can have a wrong one.
+  const paperOf = (records, title, text) => {
+    const { works, exact } = matchingWorks(records, title, text);
+    const paper = paperFromWorks(works, referenceIds(text).arxiv);
+    return paper && { ...paper, exact };
+  };
   async function look(text) {
     const title = referenceTitle(text);
-    const { arxiv, doi } = referenceIds(text);
     if (title) {
       const result = await request("", { search: title, "per-page": "10" });
-      const works = matchingWorks(result?.results || [], title, text);
-      if (works.length) return paperFromWorks(works, arxiv);
+      const paper = paperOf(result?.results || [], title, text);
+      if (paper) return paper;
     }
+    const { arxiv, doi } = referenceIds(text);
     const id = doi || (arxiv && `10.48550/arxiv.${arxiv}`);
     const work = id && (await request("/doi:" + encodeURI(id)));
-    return work ? paperFromWorks([work], arxiv) : null;
+    return work ? paperOf([work], title, text) : null;
   }
   return {
     // The paper, or null when OpenAlex has none that surely is this entry.

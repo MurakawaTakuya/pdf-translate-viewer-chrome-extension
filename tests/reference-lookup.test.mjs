@@ -91,17 +91,88 @@ const work = (changes) => ({
   ...changes,
 });
 
+const byAuthor = (display_name) => ({
+  authorships: [{ author: { display_name } }],
+});
+
 test("only the paper of the entry is accepted", () => {
-  const match = (changes) =>
-    matchingWorks([work(changes)], referenceTitle(ENTRY), ENTRY).length;
-  assert.equal(match({}), 1);
-  assert.equal(match({ display_name: "Stable video editing" }), 0);
+  const match = (changes, text = ENTRY) => {
+    const { works, exact } = matchingWorks(
+      [work(changes)],
+      referenceTitle(text),
+      text
+    );
+    return works.length ? (exact ? "exact" : "near") : "none";
+  };
+  assert.equal(match({}), "exact");
+  assert.equal(match({ display_name: "Stable video editing" }), "none");
+  assert.equal(match({ type: "peer-review" }), "none");
+  // The first author must agree, not just any author of the entry.
+  assert.equal(match(byAuthor("Ann Other")), "none");
+  assert.equal(match(byAuthor("Jianfeng Gao")), "none");
+  assert.equal(match({ authorships: [] }), "none");
+  assert.equal(match(byAuthor("C. Wenhao")), "exact"); // a name turned around
+  // A missing subtitle is a near match, and the popup says so.
+  const subtitle = {
+    display_name: "Stable Video Editing at Scale: Methods and Data",
+  };
+  assert.equal(match(subtitle), "near");
+  // With the ID of the entry, a changed title is the same paper …
+  const withId = ENTRY.replace("In ICCV", "arXiv:2308.09592");
+  const renamed = {
+    display_name: "StableEdit",
+    doi: "https://doi.org/10.48550/arxiv.2308.09592",
+  };
+  assert.equal(match(renamed, withId), "near");
+  assert.equal(match(renamed), "none");
+  // … but not when the ID leads to the paper of somebody else.
+  assert.equal(match({ ...renamed, ...byAuthor("Ann Other") }, withId), "none");
+});
+
+test("a paper whose title only begins like the entry is another paper", () => {
+  // Real pairs: the later paper also names the author of the earlier one.
+  for (const [entry, title, author] of [
+    [
+      "Nicolai Wojke, Alex Bewley, and Dietrich Paulus. Simple online and realtime tracking with a deep association metric. In ICIP, 2017.",
+      "Simple online and realtime tracking",
+      "Alex Bewley",
+    ],
+    [
+      "Mostafa Dehghani, Josip Djolonga, and Xiaohua Zhai. Scaling vision transformers to 22 billion parameters. In ICML, 2023.",
+      "Scaling Vision Transformers",
+      "Xiaohua Zhai",
+    ],
+  ])
+    for (const name of [author, entry.split(",")[0]])
+      assert.deepEqual(
+        matchingWorks(
+          [work({ display_name: title, ...byAuthor(name) })],
+          referenceTitle(entry),
+          entry
+        ).works,
+        []
+      );
+});
+
+test("a record found by its identifier is checked as well", async () => {
+  const entry = "Wenhao Chai. Stable video editing. arXiv:2308.09592, 2023.";
+  const find = (record) =>
+    createReferenceLookup({
+      fetcher: async (url) =>
+        new Response(
+          url.includes("/doi:") ? JSON.stringify(record) : '{"results":[]}'
+        ),
+    }).find(entry);
+  const doi = "https://doi.org/10.48550/arxiv.2308.09592";
   assert.equal(
-    match({ authorships: [{ author: { display_name: "Ann Other" } }] }),
-    0
+    (await find(work({ doi, display_name: "StableEdit" }))).exact,
+    false
   );
-  assert.equal(match({ type: "peer-review" }), 0);
-  assert.equal(match({ authorships: [] }), 1);
+  // The bibliography has the ID of another paper by mistake.
+  assert.equal(
+    await find(work({ doi, display_name: "Other", ...byAuthor("Ann Other") })),
+    null
+  );
 });
 
 test("the versions of a paper fill each other's gaps", () => {

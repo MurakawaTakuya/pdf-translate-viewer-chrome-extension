@@ -1106,6 +1106,11 @@ body[data-selecting] .link-layer span {
 .citation-mark {
   cursor: pointer;
 }
+/* 押せる番号を、乗せる前から下線で示す。紙面は暗い表示でも白いので、色は固定する */
+.link-layer .citation-mark span {
+  border-bottom: 1.5px solid rgba(26, 115, 232, 0.6);
+  border-radius: 0;
+}
 /* 「参考文献を見る」で動かした先の文献 */
 .reference-flash {
   position: absolute;
@@ -1345,7 +1350,8 @@ body[data-selecting] .link-layer span {
   text-underline-offset: 2px;
 }
 .blk a.citation-mark {
-  text-decoration: none;
+  text-decoration-color: rgba(26, 115, 232, 0.6);
+  text-decoration-thickness: 1.5px;
 }
 .blk a:hover {
   background: color-mix(in srgb, currentColor 12%, transparent);
