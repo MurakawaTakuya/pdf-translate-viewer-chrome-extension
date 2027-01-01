@@ -1,7 +1,8 @@
-// Finds the paper that an entry of a bibliography means: at OpenAlex, which has
-// the most about it but allows a network only some 100 searches a day, then at
-// arXiv and at Crossref. Only the title or the DOI / arXiv ID of the entry is
-// sent, never the text of the PDF.
+// Finds the paper that an entry of a bibliography means. OpenAlex has the most
+// about it, but allows a network only some 100 searches a day; asking it for an
+// identifier is free. So arXiv is searched for the title first, and OpenAlex
+// asked for what was found. Only the title or the DOI / arXiv ID of the entry
+// is sent, never the text of the PDF.
 import { firstAuthor } from "../pdf/citation-marks.js";
 import { decodeHtml } from "./local-citations.js";
 
@@ -285,73 +286,77 @@ export function createReferenceLookup({
     });
     return (await get(url, "application/json"))?.json();
   }
-  // Each source gives the works that could be the paper, one search at a time.
-  const SOURCES = {
-    openAlex: [
-      async ({ title }) =>
-        title &&
-        (await openAlex("", { search: title, "per-page": "10" }))?.results,
-      async ({ arxiv, doi }) => {
-        const id = doi || (arxiv && `10.48550/arxiv.${arxiv}`);
-        return id && [await openAlex("/doi:" + encodeURI(id))];
-      },
-    ],
-    arxiv: [
-      async ({ title, arxiv }) => {
-        const words = title.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-        if (!arxiv && !words) return [];
-        const url = address("https://export.arxiv.org/api/query", {
-          max_results: "5",
-          ...(arxiv ? { id_list: arxiv } : { search_query: `ti:"${words}"` }),
-        });
-        const response = await get(url, "application/atom+xml");
-        return response && arxivWorks(await response.text());
-      },
-    ],
-    crossref: [
-      async ({ title }) => {
-        if (!title) return [];
-        const url = address("https://api.crossref.org/works", {
-          "query.bibliographic": title,
-          rows: "5",
-          select:
-            "DOI,title,subtitle,type,author,container-title,issued,is-referenced-by-count,abstract",
-        });
-        const response = await get(url, "application/json");
-        return response && crossrefWorks((await response.json()).message.items);
-      },
-    ],
+  const openAlexById = async (doi) => {
+    const work = await openAlex("/doi:" + encodeURI(doi));
+    return work ? [work] : [];
   };
-  let openAlexSpent = false; // its budget for today; asking again is useless
+  async function arxivSearch(title) {
+    const words = title.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const url = address("https://export.arxiv.org/api/query", {
+      search_query: `ti:"${words}"`,
+      max_results: "5",
+    });
+    const response = await get(url, "application/atom+xml");
+    return response ? arxivWorks(await response.text()) : [];
+  }
+  async function crossrefSearch(title) {
+    const url = address("https://api.crossref.org/works", {
+      "query.bibliographic": title,
+      rows: "5",
+      select:
+        "DOI,title,subtitle,type,author,container-title,issued,is-referenced-by-count,abstract",
+    });
+    const response = await get(url, "application/json");
+    return response ? crossrefWorks((await response.json()).message.items) : [];
+  }
+  let searchesSpent = false; // OpenAlex's budget for today; asking is useless
+  async function openAlexSearch(title) {
+    if (searchesSpent) return [];
+    try {
+      const parameters = { search: title, "per-page": "10" };
+      return (await openAlex("", parameters))?.results || [];
+    } catch (error) {
+      if (error.message !== "HTTP 429") throw error;
+      searchesSpent = true; // Crossref is asked instead
+      return [];
+    }
+  }
+
   async function look(text) {
     const title = referenceTitle(text);
-    const ids = referenceIds(text);
-    let failure = null,
-      answers = 0;
-    for (const [name, searches] of Object.entries(SOURCES)) {
-      if (name === "openAlex" && openAlexSpent) continue;
+    const { arxiv, doi } = referenceIds(text);
+    let failure = null;
+    // Every record goes through the same check, also one found by its
+    // identifier: a bibliography can have a wrong one.
+    const matches = async (search) => {
       try {
-        for (const search of searches) {
-          // Every record goes through the same check, also one found by its
-          // identifier: a bibliography can have a wrong one.
-          const records = (await search({ title, ...ids })) || [];
-          const { works, exact } = matchingWorks(
-            records.filter(Boolean),
-            title,
-            text
-          );
-          if (works.length)
-            return { ...paperFromWorks(works, ids.arxiv), exact };
-        }
-        answers++;
+        return matchingWorks(await search(), title, text);
       } catch (error) {
-        if (name === "openAlex" && error.message === "HTTP 429")
-          openAlexSpent = true;
-        else failure = error;
+        failure = error;
+        return { works: [] };
       }
+    };
+    const id = doi || (arxiv && `10.48550/arxiv.${arxiv}`);
+    if (id) {
+      const { works, exact } = await matches(() => openAlexById(id));
+      if (works.length) return { ...paperFromWorks(works, arxiv), exact };
     }
-    // "Not found" is only true when the others could be asked.
-    if (failure || !answers) throw failure || new Error("HTTP 429");
+    for (const search of title
+      ? [arxivSearch, openAlexSearch, crossrefSearch]
+      : []) {
+      const { works, exact } = await matches(() => search(title));
+      if (!works.length) continue;
+      // What the others leave out, such as the citations of a paper at arXiv.
+      const more =
+        search === openAlexSearch
+          ? { works: [] }
+          : await matches(() =>
+              openAlexById(works[0].doi.replace("https://doi.org/", ""))
+            );
+      return { ...paperFromWorks([...more.works, ...works], arxiv), exact };
+    }
+    // A service that failed might have had it; that is not "not found".
+    if (failure) throw failure;
     return null;
   }
   return {

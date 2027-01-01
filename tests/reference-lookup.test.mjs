@@ -187,95 +187,122 @@ function services(answers) {
   return { lookup, asked, hosts: () => asked.map((url) => url.host) };
 }
 
+const NOTHING = {
+  openalex: { results: [] },
+  arxiv: "<feed></feed>",
+  crossref: { message: { items: [] } },
+};
+const CROSSREF = {
+  message: {
+    items: [
+      {
+        DOI: "10.1109/x",
+        type: "proceedings-article",
+        title: ["Stable video editing at scale"],
+        author: [{ given: "Wenhao", family: "Chai" }],
+        "container-title": ["2023 ICCV"],
+        issued: { "date-parts": [[2023, 10]] },
+        "is-referenced-by-count": 7,
+      },
+    ],
+  },
+};
+
 test("a record found by its identifier is checked as well", async () => {
   const entry = "Wenhao Chai. Stable video editing. arXiv:2308.09592, 2023.";
-  const find = (record) =>
-    services({ openalex: { results: [] }, byId: record }).lookup.find(entry);
   const doi = "https://doi.org/10.48550/arxiv.2308.09592";
-  assert.equal(
-    (await find(work({ doi, display_name: "StableEdit" }))).exact,
-    false
-  );
+  const find = (record) =>
+    services({ ...NOTHING, byId: work({ doi, ...record }) }).lookup.find(entry);
+  assert.equal((await find({ display_name: "StableEdit" })).exact, false);
   // The bibliography has the ID of another paper by mistake.
-  const other = { display_name: "Other", ...byAuthor("Ann Other") };
-  const { lookup } = services({
-    openalex: { results: [] },
-    byId: work({ doi, ...other }),
-    arxiv: ATOM("Other", "Ann Other"),
-    crossref: { message: { items: [] } },
-  });
-  assert.equal(await lookup.find(entry), null);
+  assert.equal(
+    await find({ display_name: "Other", ...byAuthor("Ann Other") }),
+    null
+  );
 });
 
-test("when OpenAlex has no searches left, arXiv answers and OpenAlex rests", async () => {
-  const { lookup, asked, hosts } = services({
-    openalex: 429,
+test("an entry with an identifier needs no search at all", async () => {
+  const { lookup, asked } = services({
+    byId: work({ doi: "https://doi.org/10.48550/arxiv.2308.09592" }),
+  });
+  const paper = await lookup.find(ENTRY.replace("In ICCV", "arXiv:2308.09592"));
+  assert.equal(paper.citedBy, 10);
+  assert.equal(asked.length, 1);
+  assert.match(
+    asked[0].href,
+    /openalex\.org\/works\/doi:10\.48550\/arxiv\.2308\.09592\?/
+  );
+});
+
+test("a paper at arXiv gets its citations from OpenAlex without a search there", async () => {
+  const { lookup, asked } = services({
     arxiv: ATOM("Stable Video Editing\n  at Scale"),
+    byId: work({
+      doi: "https://doi.org/10.1109/x",
+      primary_location: { source: { display_name: "ICCV" } },
+    }),
   });
   assert.deepEqual(await lookup.find(ENTRY), {
     title: "Stable Video Editing at Scale",
     authors: ["Wenhao Chai"],
-    venue: "arXiv",
+    venue: "ICCV",
     year: 2023,
     abstract: "We edit A & B.",
-    citedBy: null,
-    url: "https://doi.org/10.48550/arxiv.2308.09592",
+    citedBy: 10,
+    url: "https://doi.org/10.1109/x",
     pdf: "https://arxiv.org/pdf/2308.09592",
     exact: true,
   });
   assert.equal(
-    asked[1].searchParams.get("search_query"),
+    asked[0].searchParams.get("search_query"),
     'ti:"Stable video editing at scale"'
   );
-  await lookup.find(ENTRY.replace("2023", "2024"));
-  assert.deepEqual(hosts(), [
-    "api.openalex.org",
-    "export.arxiv.org",
-    "export.arxiv.org",
-  ]);
+  // The search is what OpenAlex limits; an identifier is free.
+  assert.ok(asked.every((url) => !url.searchParams.has("search")));
 });
 
-test("a paper that is not on arXiv is found at Crossref", async () => {
-  const { lookup, asked } = services({
+test("what arXiv has is shown even when OpenAlex does not answer", async () => {
+  const { lookup } = services({
+    arxiv: ATOM("Stable Video Editing at Scale"),
+    byId: 503,
+  });
+  const paper = await lookup.find(ENTRY);
+  assert.equal(paper.venue, "arXiv");
+  assert.equal(paper.citedBy, null);
+});
+
+test("when OpenAlex has no searches left, Crossref answers and OpenAlex rests", async () => {
+  const { lookup, asked, hosts } = services({
+    ...NOTHING,
     openalex: 429,
-    arxiv: "<feed></feed>",
-    crossref: {
-      message: {
-        items: [
-          {
-            DOI: "10.1109/x",
-            type: "proceedings-article",
-            title: ["Stable video editing at scale"],
-            author: [{ given: "Wenhao", family: "Chai" }],
-            "container-title": ["2023 ICCV"],
-            issued: { "date-parts": [[2023, 10]] },
-            "is-referenced-by-count": 7,
-          },
-        ],
-      },
-    },
+    crossref: CROSSREF,
   });
   const paper = await lookup.find(ENTRY);
   assert.equal(paper.url, "https://doi.org/10.1109/x");
   assert.equal(paper.venue, "2023 ICCV");
   assert.equal(paper.citedBy, 7);
   assert.equal(paper.pdf, null);
+  await lookup.find(ENTRY.replace("2023", "2024"));
+  assert.deepEqual(hosts(), [
+    "export.arxiv.org",
+    "api.openalex.org", // the search, refused
+    "api.crossref.org",
+    "api.openalex.org", // by identifier
+    "export.arxiv.org",
+    "api.crossref.org",
+    "api.openalex.org",
+  ]);
   // Nothing but the title was sent to any of them.
   for (const url of asked)
     assert.doesNotMatch(decodeURIComponent(url.href), /Chai|ICCV/);
 });
 
 test("a failed service is not reported as a paper that does not exist", async () => {
-  const none = { message: { items: [] } };
-  const find = (answers) => services(answers).lookup.find(ENTRY);
-  await assert.rejects(
-    find({ openalex: 429, arxiv: 503, crossref: none }),
-    /HTTP 503/
-  );
-  assert.equal(
-    await find({ openalex: 429, arxiv: "<feed></feed>", crossref: none }),
-    null
-  );
+  const find = (answers) =>
+    services({ ...NOTHING, ...answers }).lookup.find(ENTRY);
+  await assert.rejects(find({ arxiv: 503 }), /HTTP 503/);
+  assert.equal(await find({}), null);
+  assert.equal(await find({ openalex: 429 }), null);
   assert.deepEqual(arxivWorks("<feed></feed>"), []);
   assert.equal(
     crossrefWorks([{ DOI: "10.1/a", title: ["A"], subtitle: ["B"] }])[0]
@@ -334,41 +361,14 @@ test("abstracts are read from OpenAlex and arXiv", () => {
   assert.equal(arxivAbstract("<html></html>"), "");
 });
 
-test("a lookup sends only the title, once, and can be repeated after a failure", async () => {
-  const urls = [];
-  let status = 500;
-  const lookup = createReferenceLookup({
-    fetcher: async (url, options) => {
-      assert.equal(options.credentials, "omit");
-      urls.push(new URL(url));
-      return new Response(JSON.stringify({ results: [work({})] }), { status });
-    },
-  });
+test("a paper is looked up once, and again only after a failure", async () => {
+  const answers = { ...NOTHING, openalex: 500 };
+  const { lookup, asked } = services(answers);
   await assert.rejects(lookup.find(ENTRY), /HTTP 500/);
-  urls.length = 0;
-  status = 200;
+  answers.openalex = { results: [work({})] };
   const paper = await lookup.find(ENTRY);
   assert.equal(paper.title, "Stable Video Editing at Scale");
+  const count = asked.length;
   assert.equal(await lookup.find(ENTRY), paper);
-  assert.equal(urls.length, 1);
-  assert.equal(urls[0].host, "api.openalex.org");
-  assert.equal(
-    urls[0].searchParams.get("search"),
-    "Stable video editing at scale"
-  );
-  // Nothing else of the PDF: not the authors, not the venue.
-  assert.doesNotMatch(decodeURIComponent(urls[0].href), /Chai|ICCV/);
-});
-
-test("an entry with an identifier is asked for by it, in every service", async () => {
-  const { lookup, asked } = services({
-    openalex: { results: [] },
-    arxiv: "<feed></feed>",
-    crossref: { message: { items: [] } },
-  });
-  const entry = "A. Nobody. An unknown paper about it. arXiv:2301.00001, 2023.";
-  assert.equal(await lookup.find(entry), null);
-  assert.match(asked[1].href, /\/works\/doi:10\.48550\/arxiv\.2301\.00001\?/);
-  assert.equal(asked[2].searchParams.get("id_list"), "2301.00001");
-  assert.equal(asked[3].host, "api.crossref.org");
+  assert.equal(asked.length, count);
 });
