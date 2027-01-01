@@ -25,6 +25,7 @@ import { toRuns } from "../pdf/math.js";
 import { disableNativeZoom } from "./native-zoom.js";
 import { createCitationDialog } from "../citations/citation-ui.js";
 import { createSourceTextLayer } from "./source-text.js";
+import { createLink, createLinkLayer, linkedText, pageLinks } from "./links.js";
 import { resolvePdfSource, viewerDestinationUrl } from "./pdf-source.js";
 import { createPaperTitle } from "./paper-title.js";
 import { confirmDialog } from "./confirm-dialog.js";
@@ -934,6 +935,36 @@ function swapCanvas(box, canvas) {
   else box.prepend(canvas);
 }
 
+// 文字の幅の割合から、行の中のURLの位置を求める（実際のフォントとの差は小さい）
+let textMeasure = null;
+function measureText(text) {
+  textMeasure ??= document.createElement("canvas").getContext("2d");
+  return textMeasure.measureText(text).width;
+}
+
+// URLを押せるようにする。ページの画像を待たせないよう、描画とは別に読み込んで重ねる
+function showLinks(r) {
+  r.linksP ??= (async () => {
+    const [annotations, content] = await Promise.all([
+      r.page.getAnnotations(),
+      r.page.getTextContent(),
+    ]);
+    r.links = pageLinks(annotations, content.items, r.vp, measureText);
+    if (!r.links.length) return;
+    r.left.append(createLinkLayer(document, r.links));
+    // 訳文の側では、原文が見えているところだけで押せるように、ブロックの下に敷く
+    r.linkLayer = createLinkLayer(document, r.links);
+    r.dstLayer.prepend(r.linkLayer);
+    // 先に描いた訳文のURLも、ページのリンクと照らし合わせて付け直す
+    for (const [b, el] of r.blockEls || [])
+      if (typeof b.ja === "string" && !el._unfilled) renderRuns(el, b.ja);
+  })().catch((error) => {
+    r.linksP = null; // 次に描くときにもう一度読む
+    console.error("リンクを読み込めませんでした", error);
+  });
+  return r.linksP;
+}
+
 // 左に原文を描画し、右にはその複製を置く（翻訳したブロックだけ上から差し替える）
 function renderPage(r) {
   if (zoomGesture)
@@ -992,6 +1023,7 @@ function renderPage(r) {
       if (el) fillKeptTranslation(r, el, block);
       else fillBlock(blockElement(r, block), block, block.ja);
     }
+    showLinks(r);
     r.sourceText ??= createSourceTextLayer(r, pdfjsLib.TextLayer, document);
     // Text extraction failure must not hide an otherwise readable PDF.
     try {
@@ -1177,7 +1209,9 @@ function placeBlock(r, b) {
     hot(true);
     showTools(el);
   };
-  el.onmouseleave = () => {
+  el.onmouseleave = (event) => {
+    // 段落の上に重なるリンクへ移っただけなら、段落から出ていない（出たらtrackSourceHoverが消す）
+    if (event?.relatedTarget?.closest?.(".link-layer")) return;
     hot(false);
     hideToolsSoon();
   };
@@ -1273,11 +1307,16 @@ function markFailed(el, b) {
   el.classList.add("off");
 }
 
-// 訳文を描く。$…$ の数式は記号に直し、下付き・上付きは小さい文字にする
+// 訳文を描く。$…$ の数式は記号に直し、下付き・上付きは小さい文字にする。URLはリンクにする
 function renderRuns(el, text) {
   el.replaceChildren(
-    ...toRuns(text).map((run) => {
-      if (!run.s) return document.createTextNode(run.t);
+    ...toRuns(text).flatMap((run) => {
+      if (!run.s)
+        return linkedText(run.t, el._row?.links).map((part) =>
+          part.url
+            ? createLink(document, part.url, part.text)
+            : document.createTextNode(part.text)
+        );
       const e = document.createElement(run.s); // <sub> / <sup>
       e.textContent = run.t;
       return e;
@@ -1923,7 +1962,7 @@ async function start(
         } else {
           r.blockEls = new Map();
           r.srcLayer.replaceChildren();
-          r.dstLayer.replaceChildren();
+          r.dstLayer.replaceChildren(...(r.linkLayer ? [r.linkLayer] : []));
         }
       }
       for (const el of r.dstLayer.querySelectorAll(".page-msg")) el.remove();

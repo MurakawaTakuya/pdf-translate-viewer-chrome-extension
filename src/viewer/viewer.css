@@ -1068,6 +1068,30 @@ body[data-spread] #pages {
   pointer-events: none;
 }
 
+/* 訳文の側の重なり順（原文が見えるブロック → リンク → 訳文）を、このレイヤーの中で決める */
+.page.trans > .layer {
+  isolation: isolate;
+}
+
+/* 紙面のURLの上に重ねる、透明なリンク */
+.link-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* 原文の選択用の文字（3）より上、段落の操作ボタン（5）より下 */
+.page.orig > .link-layer {
+  z-index: 4;
+}
+.link-layer a {
+  position: absolute;
+  border-radius: 2px;
+  pointer-events: auto;
+}
+.link-layer a:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
 /* PDF.js 4.10 text-layer layout, adapted from mozilla/pdf.js.
  * Copyright 2014 Mozilla Foundation
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -1166,6 +1190,16 @@ body[data-spread] #pages {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
+/* 訳文の中のURL。文字の色は紙面に合わせたまま、下線で示す */
+.blk a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.blk a:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
 /* 数式の下付き・上付き（行の高さを崩さない） */
 .blk sub,
 .blk sup {
@@ -1178,6 +1212,9 @@ body[data-spread] #pages {
   background: transparent !important;
   color: transparent !important;
   user-select: none;
+}
+.blk.off a {
+  visibility: hidden; /* 見えない訳文の中のリンクを押させない */
 }
 .blk.off.hot {
   outline: 1.5px dashed rgba(255, 170, 0, 0.9);
@@ -1230,6 +1267,10 @@ body[data-spread] #pages {
 }
 .blk.hot {
   z-index: 2;
+}
+/* 原文を見せているブロックは、紙面のリンクの下に置いて押せるようにする */
+.blk:is(.off, .pending, .untranslated):not(.issue) {
+  z-index: -1;
 }
 
 .page-msg {
