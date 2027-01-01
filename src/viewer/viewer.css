@@ -1183,8 +1183,23 @@ body[data-selecting] .link-layer span {
   border-bottom: 1px solid var(--border);
 }
 .reference-popup footer {
-  flex-wrap: wrap;
   padding-bottom: 14px;
+}
+/* ボタンは1行に収める。長いときは[PDF]のサイト名を省略する */
+.reference-popup footer > * {
+  flex: none;
+  white-space: nowrap;
+}
+.reference-popup footer > .reference-pdf {
+  flex: 0 1 auto;
+  min-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 590px) {
+  .reference-popup footer {
+    flex-wrap: wrap;
+  }
 }
 .reference-numbers {
   display: flex;
