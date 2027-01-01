@@ -18,6 +18,21 @@ autoBox.onchange = async () => {
   $("#hint").textContent = HINT[autoBox.checked ? "on" : "off"];
 };
 
+// PDFを表示しているタブか。ページから返事がないとき（拡張機能を読み込む前から開いていたタブ、
+// アクセスを許可していないローカルファイルなど）はわからないので、PDFとして扱う
+async function showsPdf(tabId) {
+  try {
+    const answer = await chrome.tabs.sendMessage(
+      tabId,
+      { type: "isPdfPage" },
+      { frameId: 0 }
+    );
+    return answer !== false;
+  } catch {
+    return true;
+  }
+}
+
 // 今のタブに合わせて、ボタンを1つ出す
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const url = tab?.url || "";
@@ -60,8 +75,13 @@ if (viewerState?.fileUrl || url.startsWith(VIEWER)) {
       window.close();
     };
   }
+} else if (/^(https?|file):/.test(url) && !(await showsPdf(tab.id))) {
+  // 普通のページ → 開いてもPDFとして読めないので、ボタンは出さない
+  note.textContent =
+    "PDFを直接開いているタブでは、ここに翻訳ビューアで開くボタンが出ます";
+  note.hidden = false;
 } else if (/^(https?|file):/.test(url)) {
-  // それ以外のページ → このページを翻訳ビューアで開く（自動で切り替わらなかったPDF用）
+  // 自動で切り替わらなかったPDF → 翻訳ビューアで開く
   actionBtn.textContent = "このPDFを翻訳ビューアで開く";
   actionBtn.hidden = false;
   actionBtn.onclick = async () => {

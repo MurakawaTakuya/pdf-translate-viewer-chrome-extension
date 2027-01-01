@@ -469,7 +469,8 @@ test("refresh keeps the chosen viewer while a different PDF or tab removal relea
 
 async function popupFixture(
   viewerState,
-  tabUrl = "https://arxiv.org/pdf/2301.08243"
+  tabUrl = "https://arxiv.org/pdf/2301.08243",
+  isPdfPage = async () => true
 ) {
   const elements = new Map(),
     messages = [],
@@ -495,7 +496,8 @@ async function popupFixture(
       storage: { local: { get: async () => ({ autoOpen: true }) } },
       tabs: {
         query: async () => [{ id: 42, url: tabUrl }],
-        sendMessage: async (_id, message) => {
+        sendMessage: async (_id, message, options) => {
+          if (message.type === "isPdfPage") return isPdfPage(options);
           messages.push(message);
           return viewerState;
         },
@@ -521,6 +523,60 @@ test("popup recognizes a MIME viewer despite the address bar containing the orig
 test("popup still offers a manual viewer open for a native PDF tab", async () => {
   const f = await popupFixture(null);
   assert.equal(f.element("#action").textContent, "このPDFを翻訳ビューアで開く");
+});
+
+test("popup offers no viewer button on an ordinary web page", async () => {
+  const f = await popupFixture(
+    null,
+    "https://example.org/usage",
+    async (options) => {
+      assert.equal(options.frameId, 0); // not a PDF embedded in the page
+      return false;
+    }
+  );
+  assert.equal(f.element("#action").textContent, undefined);
+  assert.equal(f.element("#action").hidden, undefined); // stays hidden, as in popup.html
+  assert.equal(f.element("#note").hidden, false);
+  assert.match(f.element("#note").textContent, /PDFを直接開いているタブ/);
+});
+
+test("popup keeps the viewer button when the page cannot answer", async () => {
+  const f = await popupFixture(null, "file:///papers/a.pdf", async () => {
+    throw new Error("Receiving end does not exist");
+  });
+  assert.equal(f.element("#action").textContent, "このPDFを翻訳ビューアで開く");
+  assert.equal(f.element("#action").hidden, false);
+});
+
+test("only pages that cannot be a PDF are reported as such", async () => {
+  const script = await readFile(
+    new URL("../src/content/pdf-page.js", import.meta.url),
+    "utf8"
+  );
+  const page = (document) => {
+    let listener, answer;
+    vm.runInNewContext(script, {
+      document,
+      chrome: {
+        runtime: { onMessage: { addListener: (fn) => (listener = fn) } },
+      },
+    });
+    listener({ type: "getViewerState" }, {}, () => assert.fail("not for us"));
+    listener({ type: "isPdfPage" }, {}, (value) => (answer = value));
+    return answer;
+  };
+  const html = (childElementCount, textContent = "", style = {}) => ({
+    contentType: "text/html",
+    body: { childElementCount, textContent, style },
+  });
+  const full = { width: "100%", height: "100%", overflow: "hidden" };
+  assert.equal(page({ contentType: "application/pdf", body: null }), true);
+  assert.equal(page(html(0, " ", full)), true); // Chrome 160 around a handler
+  assert.equal(page(html(1, "", full)), true); // with an element inside
+  assert.equal(page({ contentType: "text/html", body: null }), true); // loading
+  assert.equal(page(html(3, "hello")), false);
+  assert.equal(page(html(0, "hello")), false);
+  assert.equal(page({ contentType: "image/png", body: null }), false);
 });
 
 test("a fragment-free normal choice survives Scholar's subsequent Chrome switch without reopening the translation viewer", async () => {
