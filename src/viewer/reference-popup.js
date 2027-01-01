@@ -132,9 +132,12 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
 
   function footer(entry, paper) {
     const foot = element("footer");
+    const [page] = paper?.pages || [];
+    if (page)
+      foot.append(link("reference-button primary", page.name, page.url));
     if (paper?.pdf) {
       const host = new URL(paper.pdf).hostname.replace(/^www\./, "");
-      foot.append(link("reference-button primary", `[PDF] ${host}`, paper.pdf));
+      foot.append(link("reference-button", `[PDF] ${host}`, paper.pdf));
     }
     foot.append(
       button("reference-button", "参考文献を見る", "", () => {
@@ -169,26 +172,24 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
 
   function paperBody(entry, paper) {
     const body = element("div", "reference-body");
+    const [page, published] = paper.pages;
     body.append(
-      paper.url
-        ? link("reference-title", paper.title, paper.url)
+      page
+        ? link("reference-title", paper.title, page.url)
         : element("div", "reference-title", paper.title)
     );
-    body.append(
-      element(
-        "p",
-        "reference-meta",
-        [
-          authorsOf(entry, paper),
-          [paper.venue, paper.year].filter(Boolean).join(", "),
-          paper.citedBy !== null
-            ? `被引用数 ${paper.citedBy.toLocaleString("ja-JP")}`
-            : "",
-        ]
-          .filter(Boolean)
-          .join(" ・ ")
-      )
-    );
+    const venue = [paper.venue, paper.year].filter(Boolean).join(", ");
+    const meta = element("p", "reference-meta");
+    for (const part of [
+      authorsOf(entry, paper),
+      // The published version, when the title leads to the one at arXiv.
+      venue && published ? link("", venue, published.url) : venue,
+      paper.citedBy !== null
+        ? `被引用数 ${paper.citedBy.toLocaleString("ja-JP")}`
+        : "",
+    ].filter(Boolean))
+      meta.append(...(meta.childNodes.length ? [" ・ ", part] : [part]));
+    body.append(meta);
     // The reader can tell whether a title that differs is the same paper.
     if (!paper.exact)
       body.append(

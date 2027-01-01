@@ -4,7 +4,7 @@
 // asked for what was found. Only the title or the DOI / arXiv ID of the entry
 // is sent, never the text of the PDF.
 import { firstAuthor } from "../pdf/citation-marks.js";
-import { decodeHtml } from "./local-citations.js";
+import { decodeHtml, venueIdentifier, venueLabel } from "./local-citations.js";
 
 const INITIALS = "\\p{Lu}\\p{Ll}?\\.(?:[ -]*\\p{Lu}\\p{Ll}?\\.)*";
 const SURNAME = "[\\p{L}'’.-]+(?: [\\p{L}'’-]+){0,3}";
@@ -94,9 +94,17 @@ const NOT_PAPERS = ["peer-review", "paratext", "erratum", "retraction"];
 
 const letters = (text) => normalized(text).replace(/[^\p{L}\p{N}]+/gu, "");
 const names = (text) => normalized(text).match(/\p{L}{2,}/gu) || [];
+const locationsOf = (work) =>
+  [
+    work.best_oa_location,
+    work.primary_location,
+    ...(work.locations || []),
+  ].filter(Boolean);
+// https://arxiv.org/abs/2308.09592 or https://doi.org/10.48550/arxiv.2308.09592
+const ARXIV_URL = /arxiv(?:\.org\/(?:abs|pdf)\/|\.)(\d{4}\.\d{4,5})/i;
 const arxivOf = (work) =>
-  [work.doi, ...(work.locations || []).map((l) => l?.landing_page_url)]
-    .map((url) => /arxiv[./](?:abs\/)?(\d{4}\.\d{4,5})/i.exec(url)?.[1])
+  [work.doi, ...locationsOf(work).map((l) => l.landing_page_url)]
+    .map((url) => ARXIV_URL.exec(url)?.[1])
     .find(Boolean);
 
 // How far a record is the paper of an entry: "same", "subtitle" when one of
@@ -137,6 +145,33 @@ export function matchingWorks(works, title, text) {
   return { works: [], exact: false };
 }
 
+// The pages with the abstract, as [{ name, url }], the best one first: arXiv,
+// which also has the versions and the code, the proceedings, which are open to
+// everyone, and the publisher, where only the abstract may be.
+function paperPages(works, locations, arxivId) {
+  const pages = [];
+  if (arxivId)
+    pages.push({ name: "arXiv", url: `https://arxiv.org/abs/${arxivId}` });
+  const venue = locations
+    .flatMap((l) => [l.landing_page_url, l.pdf_url])
+    .map((url) => url && venueIdentifier(url))
+    .find((found) => found?.page);
+  if (venue)
+    pages.push({
+      name: venueLabel(venue.site).replace(/公式$/, ""),
+      url: venue.page,
+    });
+  const publisher =
+    works
+      .map((work) => webUrl(work.doi))
+      .find((url) => url && !/\/10\.48550\/arxiv/i.test(url)) ||
+    (!pages.length &&
+      (webUrl(works[0].primary_location?.landing_page_url) ||
+        webUrl(works[0].id)));
+  if (publisher) pages.push({ name: "論文のページ", url: publisher });
+  return pages;
+}
+
 // What the popup shows, from the versions of one paper: the most cited one,
 // with the abstract and the PDF of another where it has none.
 export function paperFromWorks(works, arxiv) {
@@ -145,24 +180,11 @@ export function paperFromWorks(works, arxiv) {
   );
   const [main] = sorted;
   if (!main) return null;
-  const locations = sorted.flatMap((work) => [
-    work.best_oa_location,
-    work.primary_location,
-    ...(work.locations || []),
-  ]);
-  const arxivId =
-    arxiv ||
-    locations
-      .map(
-        (l) =>
-          /arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5})/i.exec(
-            l?.landing_page_url
-          )?.[1]
-      )
-      .find(Boolean);
+  const locations = sorted.flatMap(locationsOf);
+  const arxivId = arxiv || sorted.map(arxivOf).find(Boolean);
   const pdf = arxivId
     ? `https://arxiv.org/pdf/${arxivId}`
-    : locations.map((l) => l?.is_oa && webUrl(l.pdf_url)).find(Boolean);
+    : locations.map((l) => l.is_oa && webUrl(l.pdf_url)).find(Boolean);
   const source = main.primary_location?.source?.display_name;
   // Some records have only one of the authors.
   const authors = sorted
@@ -187,10 +209,7 @@ export function paperFromWorks(works, arxiv) {
         )
         .find(Boolean) || "",
     citedBy: main.cited_by_count ?? null,
-    url:
-      webUrl(main.doi) ||
-      webUrl(main.primary_location?.landing_page_url) ||
-      (arxivId ? `https://arxiv.org/abs/${arxivId}` : webUrl(main.id)),
+    pages: paperPages(sorted, locations, arxivId),
     pdf: pdf || null,
   };
 }
@@ -360,7 +379,8 @@ export function createReferenceLookup({
           : await matches(() =>
               openAlexById(works[0].doi.replace("https://doi.org/", ""))
             );
-      return { ...paperFromWorks([...more.works, ...works], arxiv), exact };
+      // The arXiv ID of the entry did not lead to this paper: leave it out.
+      return { ...paperFromWorks([...more.works, ...works]), exact };
     }
     // A service that failed might have had it; that is not "not found".
     if (failure) throw failure;

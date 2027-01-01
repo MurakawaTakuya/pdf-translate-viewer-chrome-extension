@@ -253,7 +253,10 @@ test("a paper at arXiv gets its citations from OpenAlex without a search there",
     year: 2023,
     abstract: "We edit A & B.",
     citedBy: 10,
-    url: "https://doi.org/10.1109/x",
+    pages: [
+      { name: "arXiv", url: "https://arxiv.org/abs/2308.09592" },
+      { name: "論文のページ", url: "https://doi.org/10.1109/x" },
+    ],
     pdf: "https://arxiv.org/pdf/2308.09592",
     exact: true,
   });
@@ -282,7 +285,9 @@ test("when OpenAlex has no searches left, Crossref answers and OpenAlex rests", 
     crossref: CROSSREF,
   });
   const paper = await lookup.find(ENTRY);
-  assert.equal(paper.url, "https://doi.org/10.1109/x");
+  assert.deepEqual(paper.pages, [
+    { name: "論文のページ", url: "https://doi.org/10.1109/x" },
+  ]);
   assert.equal(paper.venue, "2023 ICCV");
   assert.equal(paper.citedBy, 7);
   assert.equal(paper.pdf, null);
@@ -376,7 +381,10 @@ test("the versions of a paper fill each other's gaps", () => {
     year: 2023,
     abstract: "We edit videos",
     citedBy: 200,
-    url: "https://doi.org/10.1109/x",
+    pages: [
+      { name: "arXiv", url: "https://arxiv.org/abs/2308.09592" },
+      { name: "論文のページ", url: "https://doi.org/10.1109/x" },
+    ],
     pdf: "https://arxiv.org/pdf/2308.09592",
   });
   assert.equal(paperFromWorks([]), null);
@@ -384,6 +392,55 @@ test("the versions of a paper fill each other's gaps", () => {
     best_oa_location: { is_oa: true, pdf_url: "javascript:alert(1)" },
   });
   assert.equal(paperFromWorks([unsafe]).pdf, null);
+});
+
+test("the page with the abstract comes before the publisher", () => {
+  const pages = (...locations) =>
+    paperFromWorks([work({ doi: "https://doi.org/10.1109/x", locations })])
+      .pages;
+  const cvf = {
+    is_oa: true,
+    pdf_url:
+      "https://openaccess.thecvf.com/content/CVPR2024/papers/Hu_Animate_Anyone_CVPR_2024_paper.pdf",
+  };
+  const arxiv = { landing_page_url: "https://arxiv.org/abs/2311.17117" };
+  const publisher = { name: "論文のページ", url: "https://doi.org/10.1109/x" };
+  const proceedings = {
+    name: "CVF",
+    url: "https://openaccess.thecvf.com/content/CVPR2024/html/Hu_Animate_Anyone_CVPR_2024_paper.html",
+  };
+  assert.deepEqual(pages(cvf, arxiv), [
+    { name: "arXiv", url: "https://arxiv.org/abs/2311.17117" },
+    proceedings,
+    publisher,
+  ]);
+  assert.deepEqual(pages(cvf), [proceedings, publisher]);
+  assert.deepEqual(pages(), [publisher]);
+  // Only an arXiv version: its DOI is the same page, not another one.
+  assert.deepEqual(
+    paperFromWorks([work({ doi: "https://doi.org/10.48550/arxiv.2311.17117" })])
+      .pages,
+    [{ name: "arXiv", url: "https://arxiv.org/abs/2311.17117" }]
+  );
+});
+
+test("a wrong arXiv ID in the entry does not end up in the links", async () => {
+  const { lookup } = services({
+    ...NOTHING,
+    byId: work({
+      doi: "https://doi.org/10.48550/arxiv.2301.99999",
+      display_name: "Other",
+      ...byAuthor("Ann Other"),
+    }),
+    openalex: { results: [work({ doi: "https://doi.org/10.1109/x" })] },
+  });
+  const paper = await lookup.find(ENTRY.replace("In ICCV", "arXiv:2301.99999"));
+  assert.equal(paper.title, "Stable Video Editing at Scale");
+  assert.equal(paper.pdf, null);
+  assert.deepEqual(
+    paper.pages.map((page) => page.url),
+    ["https://doi.org/10.1109/x"]
+  );
 });
 
 test("abstracts are read from OpenAlex and arXiv", () => {
