@@ -1207,6 +1207,9 @@ body[data-selecting] .link-layer span {
   color: color-mix(in srgb, var(--fg) 70%, transparent);
   font-size: 12px;
 }
+.reference-meta a {
+  color: inherit;
+}
 .reference-abstract p {
   display: -webkit-box;
   overflow: hidden;
