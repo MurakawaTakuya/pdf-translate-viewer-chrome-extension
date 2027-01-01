@@ -11,6 +11,7 @@ import {
   referenceIds,
   referenceTitle,
 } from "../src/citations/reference-lookup.js";
+import { failureMessage } from "../src/viewer/reference-popup.js";
 
 test("the title is found in the styles of the conferences", () => {
   for (const [entry, title] of [
@@ -168,7 +169,7 @@ const ATOM = (title, name = "Wenhao Chai") => `<feed>
   </entry>
 </feed>`;
 // Answers per host; a number is an HTTP status. Counts the requests.
-function services(answers) {
+function services(answers, retryAfter = "15270") {
   const asked = [];
   const lookup = createReferenceLookup({
     fetcher: async (href) => {
@@ -178,7 +179,10 @@ function services(answers) {
       const answer =
         answers[url.pathname.includes("/doi:") ? "byId" : host] ?? 404;
       return typeof answer === "number"
-        ? new Response("", { status: answer })
+        ? new Response("", {
+            status: answer,
+            headers: { "retry-after": retryAfter },
+          })
         : new Response(
             typeof answer === "string" ? answer : JSON.stringify(answer)
           );
@@ -302,13 +306,46 @@ test("a failed service is not reported as a paper that does not exist", async ()
     services({ ...NOTHING, ...answers }).lookup.find(ENTRY);
   await assert.rejects(find({ arxiv: 503 }), /HTTP 503/);
   assert.equal(await find({}), null);
-  assert.equal(await find({ openalex: 429 }), null);
   assert.deepEqual(arxivWorks("<feed></feed>"), []);
   assert.equal(
     crossrefWorks([{ DOI: "10.1/a", title: ["A"], subtitle: ["B"] }])[0]
       .display_name,
     "A: B"
   );
+});
+
+test("a used-up budget is named with the time it returns", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2027, 0, 1, 16, 30) });
+  const spent = services({ ...NOTHING, openalex: 429 });
+  const error = await spent.lookup.find(ENTRY).catch((e) => e);
+  const message = failureMessage(error);
+  assert.match(message, /OpenAlex）の1日の無料枠を使い切った/);
+  assert.match(message, /枠は20:44ごろに戻ります/); // 15270 seconds later
+  assert.match(message, /Google Scholarで検索/);
+  // After midnight it is tomorrow.
+  const late = new Date(2027, 0, 1, 23, 0).getTime();
+  assert.match(
+    failureMessage({ spentUntil: late + 3 * 3600_000 }, late),
+    /明日の02:00ごろ/
+  );
+  // OpenAlex is asked again once the time has come.
+  const searches = () =>
+    spent.asked.filter((url) => url.searchParams.has("search")).length;
+  await spent.lookup.find(ENTRY).catch(() => {});
+  assert.equal(searches(), 1);
+  t.mock.timers.setTime(error.spentUntil + 1);
+  await spent.lookup.find(ENTRY).catch(() => {});
+  assert.equal(searches(), 2);
+});
+
+test("other failures do not blame the budget", async () => {
+  const fail = (answers, retryAfter) =>
+    services({ ...NOTHING, ...answers }, retryAfter)
+      .lookup.find(ENTRY)
+      .catch((error) => failureMessage(error));
+  assert.match(await fail({ openalex: 429 }, "1"), /短い時間に続けて/);
+  assert.match(await fail({ arxiv: 429 }), /短い時間に続けて/);
+  assert.match(await fail({ crossref: 503 }), /接続できず/);
 });
 
 test("the versions of a paper fill each other's gaps", () => {

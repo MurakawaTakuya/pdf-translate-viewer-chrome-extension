@@ -18,6 +18,26 @@ function authorsOf(entry, paper) {
   return others > 0 ? `${names} ほか${others}人` : names;
 }
 
+// Why there is nothing about the paper, and what the reader can do.
+export function failureMessage(error, now = Date.now()) {
+  const wait = (error.spentUntil || 0) - now;
+  if (wait > 60_000) {
+    const at = new Date(error.spentUntil);
+    const time = at.toLocaleTimeString("ja-JP", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const day = at.getDate() === new Date(now).getDate() ? "" : "明日の";
+    return (
+      "論文検索サービス（OpenAlex）の1日の無料枠を使い切ったため、この文献は調べられませんでした。" +
+      `枠は${day}${time}ごろに戻ります。それまでは「Google Scholarで検索」を使ってください。`
+    );
+  }
+  if (error.spentUntil || error.status === 429)
+    return "短い時間に続けて問い合わせたため、論文検索サービスに断られました。少し待ってから再試行してください。";
+  return "論文検索サービスに接続できず、論文の情報を取得できませんでした。";
+}
+
 const labelOf = (entry) => {
   if (entry.label) return entry.label;
   const { name, year } = entryName(entry);
@@ -209,14 +229,14 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
       paper = await lookup.find(entry.text);
     } catch (error) {
       console.error("論文の情報を取得できませんでした", error);
+      // Trying again is useless until the budget is back.
+      const spent = error.spentUntil - Date.now() > 60_000;
       if (current())
         fill(
           textBody(
             entry,
-            /HTTP 429/.test(error.message)
-              ? "問い合わせが多すぎて、いまは論文の情報を取得できません。"
-              : "論文の情報を取得できませんでした。",
-            () => show(index)
+            failureMessage(error),
+            spent ? null : () => show(index)
           )
         );
       return;

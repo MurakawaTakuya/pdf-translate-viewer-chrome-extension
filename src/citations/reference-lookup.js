@@ -270,7 +270,12 @@ export function createReferenceLookup({
       signal: AbortSignal.timeout(20000),
     });
     if (response.status === 404) return null;
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(`HTTP ${response.status}`);
+      error.status = response.status;
+      error.retryAfter = Number(response.headers.get("retry-after")) || 0;
+      throw error;
+    }
     return response;
   }
   const address = (base, parameters) => {
@@ -309,16 +314,18 @@ export function createReferenceLookup({
     const response = await get(url, "application/json");
     return response ? crossrefWorks((await response.json()).message.items) : [];
   }
-  let searchesSpent = false; // OpenAlex's budget for today; asking is useless
+  // OpenAlex says when searches are possible again: within seconds after too
+  // many at once, within hours when the budget of the day is used up.
+  let spentUntil = 0;
   async function openAlexSearch(title) {
-    if (searchesSpent) return [];
+    if (Date.now() < spentUntil) return [];
     try {
       const parameters = { search: title, "per-page": "10" };
       return (await openAlex("", parameters))?.results || [];
     } catch (error) {
-      if (error.message !== "HTTP 429") throw error;
-      searchesSpent = true; // Crossref is asked instead
-      return [];
+      if (error.status !== 429) throw error;
+      spentUntil = Date.now() + (error.retryAfter || 3600) * 1000;
+      return []; // Crossref is asked instead
     }
   }
 
@@ -357,6 +364,12 @@ export function createReferenceLookup({
     }
     // A service that failed might have had it; that is not "not found".
     if (failure) throw failure;
+    // Nor is a paper that OpenAlex could not be searched for.
+    if (title && Date.now() < spentUntil) {
+      const error = new Error("The searches of OpenAlex are used up");
+      error.spentUntil = spentUntil;
+      throw error;
+    }
     return null;
   }
   return {
