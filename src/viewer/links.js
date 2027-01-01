@@ -1,6 +1,13 @@
 // Clickable URLs over the page images: the PDF's own link annotations, plus URLs
 // that are only printed as text (publishers such as CVF strip the annotations).
 
+import {
+  boundingBox,
+  offset,
+  segmentBox,
+  textLines,
+} from "../pdf/text-lines.js";
+
 // ∼ and ˜ are how LaTeX often prints the ~ of a URL.
 const URL_CHARS = "[A-Za-z0-9\\-._~:/?#@!$&'()*+,;=%\\u223c\\u02dc]";
 const PRINTED_URL = new RegExp(`(?:https?://|www\\.)${URL_CHARS}+`, "gi");
@@ -44,20 +51,6 @@ function trimUrl(text) {
 
 const printed = (text) => text.replace(/[\u223c\u02dc]/g, "~");
 
-function boundingBox(points, viewport) {
-  const mapped = points.map(([x, y]) => viewport.convertToViewportPoint(x, y));
-  const xs = mapped.map((p) => p[0]),
-    ys = mapped.map((p) => p[1]);
-  const left = Math.min(...xs),
-    top = Math.min(...ys);
-  return {
-    left,
-    top,
-    width: Math.max(...xs) - left,
-    height: Math.max(...ys) - top,
-  };
-}
-
 // Whether a box continues the line of another one, or is on the line after it.
 function follows(before, box) {
   const down = box.top + box.height / 2 - (before.top + before.height / 2);
@@ -94,43 +87,6 @@ export function annotationLinks(annotations, viewport) {
   return links;
 }
 
-// How far `to` starts from the end of `from`: along its baseline, and below it.
-function offset(from, to) {
-  const [a, b, c, d, x, y] = from.transform;
-  const dx = to.transform[4] - x,
-    dy = to.transform[5] - y;
-  return {
-    along: (dx * a + dy * b) / (Math.hypot(a, b) || 1) - from.width,
-    below: -(dx * c + dy * d) / (Math.hypot(c, d) || 1),
-  };
-}
-
-function textLines(items) {
-  const lines = [];
-  let line = { text: "", parts: [] };
-  const end = () => {
-    if (line.text.trim()) lines.push(line);
-    line = { text: "", parts: [] };
-  };
-  for (const item of items) {
-    if (typeof item.str !== "string") continue; // marked content
-    if (item.str) {
-      // Jumps to another column or figure are not always marked with hasEOL.
-      const before = line.parts.at(-1)?.item;
-      if (before) {
-        const { along, below } = offset(before, item);
-        const size = Math.max(before.height, item.height);
-        if (Math.abs(below) > size * 0.6 || Math.abs(along) > size * 1.5) end();
-      }
-      line.parts.push({ item, start: line.text.length });
-      line.text += item.str;
-    }
-    if (item.hasEOL) end();
-  }
-  end();
-  return lines;
-}
-
 // The rest of a URL broken at the end of a line, or null if the next line is
 // more likely to be the following words.
 function continuation(raw, line, next) {
@@ -155,29 +111,6 @@ function continuation(raw, line, next) {
     text: token[1],
     start: token[0].length - token[1].length,
   };
-}
-
-// The boxes of line.text[start, end), one per text item, joined into one.
-function segmentBox(line, start, end, viewport, measure) {
-  const points = [];
-  for (const { item, start: offset } of line.parts) {
-    const from = Math.max(0, start - offset),
-      to = Math.min(item.str.length, end - offset);
-    if (from >= to) continue;
-    const [a, b, c, d, x, y] = item.transform;
-    const along = Math.hypot(a, b) || 1,
-      up = Math.hypot(c, d) || 1;
-    const total = measure(item.str) || 1;
-    for (const index of [from, to]) {
-      const s = (item.width * measure(item.str.slice(0, index))) / total;
-      for (const t of [-0.25 * item.height, 0.95 * item.height])
-        points.push([
-          x + (a / along) * s + (c / up) * t,
-          y + (b / along) * s + (d / up) * t,
-        ]);
-    }
-  }
-  return boundingBox(points, viewport);
 }
 
 // Links for the URLs that are printed on the page.
@@ -274,19 +207,46 @@ export function createLink(document, url, text = "") {
   return a;
 }
 
-export function createLinkLayer(document, links) {
+// An element over the page for every box, all in one link or button, so that
+// hovering one line highlights the others.
+function overBoxes(document, target, boxes) {
+  for (const box of boxes) {
+    const line = document.createElement("span");
+    for (const side of ["left", "top", "width", "height"])
+      line.style[side] = box[side] + "px";
+    target.append(line);
+  }
+  return target;
+}
+
+export function createLinkLayer(document, links = []) {
   const layer = document.createElement("div");
   layer.className = "link-layer";
-  for (const link of links) {
-    // One link holds all its lines, so that hovering one highlights them all.
-    const a = createLink(document, link.url);
-    for (const box of link.boxes) {
-      const line = document.createElement("span");
-      for (const side of ["left", "top", "width", "height"])
-        line.style[side] = box[side] + "px";
-      a.append(line);
-    }
-    layer.append(a);
-  }
+  for (const link of links)
+    layer.append(
+      overBoxes(document, createLink(document, link.url), link.boxes)
+    );
   return layer;
+}
+
+// A citation that opens its papers: open(group, index, element).
+export function createCitation(document, { group, index, text, boxes }, open) {
+  const a = document.createElement("a");
+  a.className = "citation-mark";
+  a.tabIndex = 0;
+  a.setAttribute("role", "button");
+  a.setAttribute("aria-haspopup", "dialog");
+  if (text) a.textContent = text;
+  else {
+    const { label } = group.entries[index];
+    a.setAttribute("aria-label", label ? `引用文献 [${label}]` : "引用文献");
+    overBoxes(document, a, boxes);
+  }
+  a.onclick = () => open(group, index, a);
+  a.onkeydown = (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    open(group, index, a);
+  };
+  return a;
 }

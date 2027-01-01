@@ -256,6 +256,8 @@ async function viewer(
     createPaperTitle,
     disableNativeZoom,
     createPdfLoadProgress,
+    createReferenceLookup: () => ({}),
+    createReferencePopup: () => ({ close() {}, contains: () => false }),
     horizontalZoomShift,
     verticalZoomShift,
     toRuns,

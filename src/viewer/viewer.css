@@ -1092,11 +1092,152 @@ body[data-spread] #pages {
   border-radius: 2px;
   pointer-events: auto;
 }
+body[data-selecting] .link-layer span {
+  pointer-events: none;
+}
 .link-layer a:hover span {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .link-layer a:focus-visible span {
   outline: 2px solid var(--accent);
+}
+
+/* 本文の引用番号。押すと論文の情報を出す */
+.citation-mark {
+  cursor: pointer;
+}
+/* 「参考文献を見る」で動かした先の文献 */
+.reference-flash {
+  position: absolute;
+  z-index: 3;
+  border-radius: 2px;
+  pointer-events: none;
+  background: rgba(255, 200, 0, 0.35);
+  animation: reference-flash 2.5s ease-in forwards;
+}
+@keyframes reference-flash {
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.reference-popup {
+  position: absolute;
+  z-index: 8; /* 紙面の上、ツールバー（10）の下 */
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 8px 32px #0004;
+}
+.reference-popup:focus {
+  outline: none;
+}
+.reference-popup :is(header, footer) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+}
+.reference-popup header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+.reference-popup footer {
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+}
+.reference-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.reference-popup header button {
+  padding: 2px 7px;
+  border-color: transparent;
+  background: transparent;
+}
+.reference-popup header button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.reference-popup header button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  font-weight: 700;
+}
+.reference-controls {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.reference-controls button {
+  font-size: 18px;
+  line-height: 1.2;
+}
+.reference-count {
+  margin-right: 4px;
+}
+.reference-body {
+  padding: 12px 14px 4px;
+  overflow-wrap: anywhere;
+}
+.reference-body p {
+  margin: 0 0 8px;
+}
+.reference-title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--accent);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.reference-title:not(:hover) {
+  text-decoration: none;
+}
+.reference-body :is(.reference-meta, .reference-note) {
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  font-size: 12px;
+}
+.reference-abstract p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.reference-abstract.open p {
+  display: block;
+  max-height: 40vh;
+  overflow: auto;
+}
+.reference-popup .reference-more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+.reference-retry {
+  margin-left: 8px;
+}
+.reference-popup .reference-button {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: none;
+}
+.reference-popup .reference-button.primary {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.reference-popup .reference-button:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 /* PDF.js 4.10 text-layer layout, adapted from mozilla/pdf.js.
@@ -1202,6 +1343,9 @@ body[data-spread] #pages {
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+.blk a.citation-mark {
+  text-decoration: none;
 }
 .blk a:hover {
   background: color-mix(in srgb, currentColor 12%, transparent);
