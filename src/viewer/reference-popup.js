@@ -86,7 +86,7 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
   // edge is fixed, so that it does not cover the citation when it grows.
   function place(rect, top) {
     const { clientWidth, clientHeight } = document.documentElement;
-    const width = Math.min(460, clientWidth - 2 * MARGIN);
+    const width = Math.min(570, clientWidth - 2 * MARGIN);
     popup.style.width = width + "px";
     popup.style.left =
       window.scrollX +
@@ -137,7 +137,13 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
       foot.append(link("reference-button primary", page.name, page.url));
     if (paper?.pdf) {
       const host = new URL(paper.pdf).hostname.replace(/^www\./, "");
-      foot.append(link("reference-button", `[PDF] ${host}`, paper.pdf));
+      const pdf = link(
+        "reference-button reference-pdf",
+        `[PDF] ${host}`,
+        paper.pdf
+      );
+      pdf.title = paper.pdf;
+      foot.append(pdf);
     }
     foot.append(
       button("reference-button", "参考文献を見る", "", () => {
@@ -229,7 +235,13 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
     try {
       paper = await lookup.find(entry.text);
     } catch (error) {
-      console.error("論文の情報を取得できませんでした", error);
+      // Chrome lists console.error among the errors of the extension. A refusal
+      // by a service is explained in the popup and is no error of this code.
+      const refused = error.spentUntil || error.status;
+      console[refused ? "info" : "error"](
+        "論文の情報を取得できませんでした",
+        error
+      );
       // Trying again is useless until the budget is back.
       const spent = error.spentUntil - Date.now() > 60_000;
       if (current())

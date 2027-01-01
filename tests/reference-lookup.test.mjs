@@ -394,6 +394,17 @@ test("the versions of a paper fill each other's gaps", () => {
   assert.equal(paperFromWorks([unsafe]).pdf, null);
 });
 
+test("authors are named in one order", () => {
+  const { authors } = paperFromWorks([
+    work({
+      authorships: ["Peng Wang", "Xia, Xin", "Meta, Inc., Labs"].map(
+        (display_name) => ({ author: { display_name } })
+      ),
+    }),
+  ]);
+  assert.deepEqual(authors, ["Peng Wang", "Xin Xia", "Meta, Inc., Labs"]);
+});
+
 test("the page with the abstract comes before the publisher", () => {
   const pages = (...locations) =>
     paperFromWorks([work({ doi: "https://doi.org/10.1109/x", locations })])

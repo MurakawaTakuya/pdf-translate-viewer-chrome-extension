@@ -190,7 +190,10 @@ export function paperFromWorks(works, arxiv) {
   const authors = sorted
     .map((work) =>
       (work.authorships || [])
-        .map((a) => plain(a.author?.display_name))
+        // A few records have "Xia, Xin" for Xin Xia.
+        .map((a) =>
+          plain(a.author?.display_name).replace(/^([^,]+), ([^,]+)$/, "$2 $1")
+        )
         .filter(Boolean)
     )
     .reduce((most, names) => (names.length > most.length ? names : most));
