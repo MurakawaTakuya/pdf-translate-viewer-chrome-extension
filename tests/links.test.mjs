@@ -21,7 +21,7 @@ const item = (str, x, y, { eol = false, font = "body", size = 10 } = {}) => ({
   hasEOL: eol,
 });
 const printedUrls = (items) =>
-  printedLinks(items, viewport).map((pieces) => pieces[0].url);
+  printedLinks(items, viewport).map((link) => link.url);
 
 test("only web and mail addresses become links", () => {
   assert.equal(safeUrl("https://a.org/x"), "https://a.org/x");
@@ -61,28 +61,56 @@ test("annotations give one box per line and ignore links inside the document", (
     viewport
   );
   assert.deepEqual(links, [
-    { url: "https://a.org/", left: 100, top: 90, width: 100, height: 10 },
-    { url: "https://c.org/", left: 200, top: 178, width: 100, height: 10 },
-    { url: "https://c.org/", left: 50, top: 190, width: 40, height: 10 },
+    {
+      url: "https://a.org/",
+      boxes: [{ left: 100, top: 90, width: 100, height: 10 }],
+    },
+    {
+      url: "https://c.org/",
+      boxes: [
+        { left: 200, top: 178, width: 100, height: 10 },
+        { left: 50, top: 190, width: 40, height: 10 },
+      ],
+    },
   ]);
 });
 
+test("the annotations of a URL broken over lines become one link", () => {
+  const link = (url, rect) => ({ subtype: "Link", url, rect });
+  const boxes = (...annotations) =>
+    annotationLinks(annotations, viewport).map((l) => l.boxes.length);
+  const first = link("https://a.org/b-c", [200, 700, 300, 710]);
+  assert.deepEqual(
+    boxes(first, link("https://a.org/b-c", [50, 688, 90, 698])),
+    [2]
+  );
+  // Another URL on the next line, and the same URL elsewhere on the page.
+  assert.deepEqual(
+    boxes(first, link("https://a.org/d", [50, 688, 90, 698])),
+    [1, 1]
+  );
+  assert.deepEqual(
+    boxes(first, link("https://a.org/b-c", [50, 300, 90, 310])),
+    [1, 1]
+  );
+});
+
 test("a URL printed in a sentence is found without its punctuation, at its place", () => {
-  const [[link]] = printedLinks(
+  const [link] = printedLinks(
     [item("Code (see https://a.org/b_(c)).", 100, 700)],
     viewport
   );
   assert.equal(link.url, "https://a.org/b_(c)");
-  assert.equal(link.left, 150);
-  assert.equal(link.width, "https://a.org/b_(c)".length * 5);
+  assert.equal(link.boxes.length, 1);
+  assert.equal(link.boxes[0].left, 150);
+  assert.equal(link.boxes[0].width, "https://a.org/b_(c)".length * 5);
   assert.deepEqual(printedUrls([item("www.robots.ox.ac.uk/∼vgg/.", 0, 700)]), [
     "https://www.robots.ox.ac.uk/~vgg/",
   ]);
 });
 
 test("a URL broken over lines is joined and every line is clickable", () => {
-  const url = (rest) => "https://www.di.ens.fr/" + rest;
-  const links = printedLinks(
+  const [link] = printedLinks(
     [
       item("https://www.di.ens.fr/", 200, 700, { eol: true }),
       item("willow/research/howto100m/, 2019. 1, 8", 50, 689),
@@ -90,12 +118,13 @@ test("a URL broken over lines is joined and every line is clickable", () => {
     viewport
   );
   assert.deepEqual(
-    links[0].map((l) => [l.url, l.left, l.width]),
+    link.boxes.map((box) => [box.left, box.width]),
     [
-      [url("willow/research/howto100m/"), 200, 110],
-      [url("willow/research/howto100m/"), 50, 130],
+      [200, 110],
+      [50, 130],
     ]
   );
+  assert.equal(link.url, "https://www.di.ens.fr/willow/research/howto100m/");
   // The last piece is a plain word, but alone on its line and in the URL's font.
   assert.deepEqual(
     printedUrls([
@@ -168,8 +197,9 @@ test("a printed URL is added only where the PDF has no link of its own", () => {
   );
   // A link to a place in the PDF does not hide the URL printed there.
   assert.equal(
-    pageLinks([{ ...own, url: undefined, dest: "x" }], items, viewport).length,
-    3
+    pageLinks([{ ...own, url: undefined, dest: "x" }], items, viewport)[0].boxes
+      .length,
+    2
   );
 });
 
@@ -212,19 +242,27 @@ test("links open in a new tab, above the original and below the translations", a
     }),
   };
   const layer = createLinkLayer(document, [
-    { url: "https://a.org/", left: 1, top: 2, width: 3, height: 4 },
+    {
+      url: "https://a.org/",
+      boxes: [
+        { left: 1, top: 2, width: 3, height: 4 },
+        { left: 5, top: 6, width: 7, height: 8 },
+      ],
+    },
   ]);
+  assert.equal(layer.children.length, 1);
   const [a] = layer.children;
   assert.equal(a.href, "https://a.org/");
   assert.equal(a.target, "_blank");
   assert.equal(a.rel, "noopener noreferrer");
   assert.equal(a["aria-label"], "https://a.org/");
-  assert.deepEqual(a.style, {
-    left: "1px",
-    top: "2px",
-    width: "3px",
-    height: "4px",
-  });
+  assert.deepEqual(
+    a.children.map((line) => line.style),
+    [
+      { left: "1px", top: "2px", width: "3px", height: "4px" },
+      { left: "5px", top: "6px", width: "7px", height: "8px" },
+    ]
+  );
   // Blocks that show the original sit below the links; hidden text is not clickable.
   const css = await readFile(
     new URL("../src/viewer/viewer.css", import.meta.url),
@@ -235,4 +273,6 @@ test("links open in a new tab, above the original and below the translations", a
     /\.blk:is\(\.off, \.pending, \.untranslated\):not\(\.issue\) \{\s*z-index: -1;/
   );
   assert.match(css, /\.blk\.off a \{\s*visibility: hidden;/);
+  // Hovering one line of a link highlights the others.
+  assert.match(css, /\.link-layer a:hover span \{\s*background:/);
 });

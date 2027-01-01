@@ -1083,13 +1083,20 @@ body[data-spread] #pages {
 .page.orig > .link-layer {
   z-index: 4;
 }
+/* 行をまたぐURLは、1つのリンクの中に行ごとの枠を置く。どの行に乗せても全体の色が変わる */
 .link-layer a {
+  outline: none;
+}
+.link-layer span {
   position: absolute;
   border-radius: 2px;
   pointer-events: auto;
 }
-.link-layer a:hover {
+.link-layer a:hover span {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.link-layer a:focus-visible span {
+  outline: 2px solid var(--accent);
 }
 
 /* PDF.js 4.10 text-layer layout, adapted from mozilla/pdf.js.
