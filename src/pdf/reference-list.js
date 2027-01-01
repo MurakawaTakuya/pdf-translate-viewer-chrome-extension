@@ -74,9 +74,10 @@ function makeEntry(label, page, line) {
   return { label, page, ...position(line), lines: [{ page, line }] };
 }
 
-// The pages that cite the entry, which hyperref adds at its end: "2024. 2, 5"
+// The pages that cite the entry, which hyperref adds at its end: "2024. 2, 5".
+// The list can go on in a line of its own, which looks like a page number.
 const BACK_REFERENCES =
-  /((?:\d{4}[a-z]?\)?\.?|[a-z)]\.))\s+\d{1,3}(?:, \d{1,3})*$/i;
+  /((?:\d{4}[a-z]?\)?\.?|[a-z)]\.))\s+\d{1,3}(?:, \d{1,3})*,?$/i;
 const COMPLETE = /(?:19|20)\d{2}[a-z]?\)?\.?$/;
 
 // Whether the line can be the next one of the entry: same size of text, and
