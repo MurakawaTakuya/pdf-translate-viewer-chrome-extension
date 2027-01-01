@@ -49,10 +49,16 @@ function linkedEntries(annotations, entryOf, viewport) {
   return links;
 }
 
+// The first author of an entry as it is printed: "J. Edward Hu", "Alain".
+// The period of an initial does not end the name.
+export const firstAuthor = (text) =>
+  text.split(/,| and |(?<!(?:^|[\s.-])\p{Lu})\.(?= )/u)[0].trim();
+
 // The first author and the year of an entry, as author-year citations name it.
 export function entryName(entry) {
-  const author = entry.text.split(/,|\.(?= )| and /)[0];
-  const name = author.match(/[\p{L}'’-]+/gu)?.at(-1) || "";
+  const words = firstAuthor(entry.text).match(/[\p{L}'’-]+/gu) || [];
+  // "Xu J" has the initial behind the name.
+  const name = words.findLast((word) => word.length > 1) || words.at(-1) || "";
   const years = entry.text.match(/\b(?:19|20)\d{2}[a-z]?\b(?!\.\d)/g) || [];
   return {
     name,

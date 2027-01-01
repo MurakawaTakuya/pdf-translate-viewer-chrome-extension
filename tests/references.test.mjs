@@ -38,9 +38,10 @@ const numbered = () => [
     ["References", 50, 700, 12],
     ["[1] Omer Bar-Tal and Tali Dekel. Multi-", 54, 680],
     ["scale fusion of dif-", 70, 669],
-    ["fusion paths. In ICML, 2023. 2, 5", 70, 658],
-    ["[2] G¨ul Varol and Cordelia Schmid. Frozen in time. In", 54, 645.5],
-    ["ICCV, 2021. 1", 70, 634.5],
+    ["fusion paths. In ICML, 2023. 2,", 70, 658],
+    ["5", 70, 647],
+    ["[2] G¨ul Varol and Cordelia Schmid. Frozen in time. In", 54, 634.5],
+    ["ICCV, 2021. 1", 70, 623.5],
     ["[3] Jonathan Ho, Ajay Jain, and Pieter Abbeel. Denoising", 308, 700],
     ["1184", 290, 30] // the page number, between two lines of an entry
   ),
@@ -73,10 +74,10 @@ test("the entries of a bibliography are read over lines, columns and pages", () 
 
 test("a destination leads to its entry, not to the line before it", () => {
   const references = createReferences(numbered());
-  // hyperref points about one line above the entry: 645.5 + 11.
-  assert.equal(references.at({ page: 1, x: 54, y: 656.5 }).label, "2");
+  // hyperref points about one line above the entry: 634.5 + 11.
+  assert.equal(references.at({ page: 1, x: 54, y: 645.5 }).label, "2");
   assert.equal(references.at({ page: 1, x: 308, y: 711 }).label, "3");
-  assert.equal(references.at({ page: 1, x: null, y: 656.5 }).label, "2");
+  assert.equal(references.at({ page: 1, x: null, y: 645.5 }).label, "2");
   assert.equal(references.at({ page: 0, x: 50, y: 711 }), null);
   assert.equal(references.at({ page: 9, x: 50, y: 711 }), null);
 });
@@ -124,6 +125,15 @@ test("author-year entries are found through the destinations of the PDF", () => 
   const [ke, ravi] = references.lists[0].entries;
   assert.deepEqual(entryName(ke), { name: "Ke", year: "2023a" });
   assert.deepEqual(entryName(ravi), { name: "Ravi", year: "2024" });
+  for (const [text, name] of [
+    ["J. Edward Hu, Yelong Shen. Lora. 2021.", "Hu"],
+    ["Diederik P. Kingma and Jimmy Ba. Adam. 2015.", "Kingma"],
+    ["Alain, G. and Bengio, Y. Probes. 2017.", "Alain"],
+    ["H.-Y. Lee. A title. 2020.", "Lee"],
+    ["Xu J, Li K. A title. 2020.", "Xu"],
+    ["OpenAI. Gpt-4 technical report, 2023.", "OpenAI"],
+  ])
+    assert.equal(entryName({ text }).name, name);
   // The name and the year are links of their own; one citation follows another.
   const groups = citationGroups({
     lines: pages[0],
