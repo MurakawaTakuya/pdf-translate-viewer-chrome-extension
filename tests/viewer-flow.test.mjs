@@ -86,7 +86,9 @@ async function viewer(
   translationStore = null,
   // The in-browser PLaMo engine. complete: what the model returns;
   // missing: models not kept in the browser yet; downloads: models fetched.
-  plamo = {}
+  plamo = {},
+  // What the browser keeps between PDFs besides the zoom, such as fitMode.
+  saved = new Map()
 ) {
   plamo.complete ??= async () => assert.fail("PLaMo must not run in this test");
   plamo.missing ??= new Set();
@@ -194,8 +196,10 @@ async function viewer(
       observe() {}
     },
     localStorage: {
-      getItem: (name) => (name === "zoom" ? String(savedZoom) : null),
+      getItem: (name) =>
+        name === "zoom" ? String(savedZoom) : (saved.get(name) ?? null),
       setItem(name, value) {
+        saved.set(name, String(value));
         if (name === "zoom") zoomSaves.push(value);
       },
     },
@@ -1320,6 +1324,40 @@ test("manual zoom exits fit mode and steps to the nearest preset from a fraction
   assert.equal(api.state.zoom, 1);
   assert.equal(api.state.fitMode, null);
   assert.equal(api.element("#zoomLabel").textContent, "100%");
+});
+
+test("the fit chosen in one PDF is used for the next one until the zoom is changed by hand", async () => {
+  const saved = new Map();
+  const open = () =>
+    viewer(
+      "gemini",
+      {},
+      null,
+      1,
+      null,
+      createGeminiTranslator,
+      null,
+      {},
+      saved
+    );
+  const first = await open();
+  assert.equal(first.state.fitMode, null);
+  fitFixture(first);
+  first.element("#fitHeight").onclick();
+  assert.equal(saved.get("fitMode"), "height");
+  const second = await open();
+  assert.equal(second.state.fitMode, "height");
+  assert.equal(
+    second.element("#fitHeight").getAttribute("aria-pressed"),
+    "true"
+  );
+  fitFixture(second);
+  second.element("#fitWidth").onclick();
+  assert.equal((await open()).state.fitMode, "width");
+  second.element("#zoomIn").onclick();
+  assert.equal((await open()).state.fitMode, null);
+  saved.set("fitMode", "diagonal"); // never trust a stored value
+  assert.equal((await open()).state.fitMode, null);
 });
 
 test("page arrows and page input move through the original PDF page numbers without translation requests", async (t) => {
