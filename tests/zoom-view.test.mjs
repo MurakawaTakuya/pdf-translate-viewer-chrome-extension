@@ -18,6 +18,9 @@ async function fixture(t) {
     append(el) {
       this.children = [el];
     },
+    scrollBy(left, top) {
+      this.scrollTo(this.scrollLeft + left, this.scrollTop + top);
+    },
     scrollTo(left, top) {
       this.scrollLeft = left;
       this.scrollTop = top;
@@ -25,7 +28,8 @@ async function fixture(t) {
     getBoundingClientRect: () => ({ left: 1000, top: 100 }),
   };
   const drawn = [];
-  let open = true;
+  let open = true,
+    held = false;
   const zoom = createZoomView({
     view,
     size: { width: 600, height: 800 },
@@ -48,6 +52,7 @@ async function fixture(t) {
       return canvas;
     },
     isOpen: () => open,
+    controlKey: { isHeld: () => held },
   });
   await zoom.show();
   const settle = async () => {
@@ -74,6 +79,7 @@ async function fixture(t) {
     event,
     at: () => [view.scrollLeft, view.scrollTop].map(Math.round),
     close: () => (open = false),
+    hold: (value) => (held = value),
   };
 }
 
@@ -108,6 +114,13 @@ test("scrolling is left to the browser; keys and a double click zoom too", async
   const f = await fixture(t);
   f.wheel(-100, false);
   assert.equal(f.event.prevented, 0);
+  // With the Ctrl key the wheel scrolls, as it does for the page.
+  f.hold(true);
+  f.wheel(30);
+  assert.equal(f.view.children[0].style.width, "600px");
+  assert.deepEqual(f.at(), [100, 230]);
+  assert.deepEqual([f.event.prevented, f.event.stopped], [1, 1]);
+  f.hold(false);
   f.zoom.keys["+"]();
   assert.equal(f.view.children[0].style.width, "750px");
   f.zoom.keys[0]();
