@@ -40,6 +40,7 @@ import { placeRegion } from "../pdf/place-region.js";
 import { drawingGeometry } from "../pdf/figure-regions.js";
 import { segmentBox } from "../pdf/text-lines.js";
 import { createReferenceLookup } from "../citations/reference-lookup.js";
+import { watchControlKey } from "./control-key.js";
 import { createHover } from "./hover.js";
 import { createPopup } from "./popup.js";
 import { createPlacePopup, placeName } from "./place-popup.js";
@@ -122,9 +123,11 @@ state.plamoModel = null;
 let pageNavigationFrame = null;
 let citationDialog = null;
 let autoTranslatePending = true;
+const controlKey = watchControlKey(window);
 const popup = createPopup({ document, window });
 const placePopup = createPlacePopup({
   document,
+  controlKey,
   shell: popup,
   draw: (place) => drawPlace(place),
   goToPlace: (place) => goToPlace(place),
@@ -614,22 +617,28 @@ function finishZoomGesture() {
   applyZoom();
 }
 
-// トラックパッドのピンチは、ctrlKeyの付いたwheelとして届く（Ctrl＋ホイールも同じ）。
-// Cmd＋スクロールでは拡大縮小せず、ブラウザのスクロールに任せる
+// 拡大縮小するのは、トラックパッドのピンチ（ctrlKeyの付いたwheelとして届く）だけ。
+// Cmd＋スクロールはブラウザに任せ、Ctrl＋スクロールはここでスクロールする
 window.addEventListener(
   "wheel",
   (e) => {
     if (!state.pdf || !e.ctrlKey) return;
     e.preventDefault();
-    if (e.target?.closest?.("dialog[open]") || !e.deltaY) return;
-    startZoomGesture(e);
-    wheelZoom +=
-      e.deltaY *
-      (e.deltaMode === 1
+    if (e.target?.closest?.("dialog[open]")) return;
+    const unit =
+      e.deltaMode === 1
         ? 16
         : e.deltaMode === 2
           ? document.documentElement.clientHeight
-          : 1);
+          : 1;
+    if (controlKey.isHeld()) {
+      // Chromeは、ctrlKeyの付いたwheelではスクロールしない
+      window.scrollBy((e.deltaX || 0) * unit, e.deltaY * unit);
+      return;
+    }
+    if (!e.deltaY) return;
+    startZoomGesture(e);
+    wheelZoom += e.deltaY * unit;
     clearTimeout(zoomSettleTimer);
     zoomSettleTimer = setTimeout(finishZoomGesture, ZOOM_SETTLE_MS);
     if (wheelZoomFrame !== null) return;

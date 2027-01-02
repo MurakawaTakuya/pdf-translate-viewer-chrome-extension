@@ -1,3 +1,4 @@
+import { watchControlKey } from "../src/viewer/control-key.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -175,6 +176,10 @@ async function viewer(
       listeners.get("scroll")?.forEach((callback) => callback()),
     dispatchKey: (event) =>
       listeners.get("keydown")?.forEach((callback) => callback(event)),
+    dispatchKeyUp: (event) =>
+      listeners.get("keyup")?.forEach((callback) => callback(event)),
+    dispatchPointerMove: (event) =>
+      listeners.get("pointermove")?.forEach((callback) => callback(event)),
     dispatchWheel: (event) =>
       listeners.get("wheel")?.forEach((callback) => callback(event)),
     dispatchRuntimeMessage: (...args) =>
@@ -274,6 +279,7 @@ async function viewer(
     }),
     createHover: () => ({ owns: () => false, isPassing: false }),
     createPlacePopup: () => ({}),
+    watchControlKey,
     createReferencePopup: () => ({}),
     createReturnButton: () => ({ scrolled() {} }),
     horizontalZoomShift,
@@ -334,7 +340,7 @@ async function viewer(
       exportedPdfs.push({ mode, texts: rows.map((r) => r.blocks.map((b) => b.ja ?? null)) });
       return new Uint8Array([9, 9, 9]);
     };
-    return { reloadSaved: () => (savedTranslations = loadSavedTranslations()), flushSavedTranslations, state, buildRows, autoTranslateOnOpen, start, enqueue, enqueueVisiblePages, translateAll, redoBlock, translateBlockWithGemini, cancelBlockGemini, showTools, blockGeminiButton:blockGeminiBtn, redoButton:redoBtn, toggleButton:toggleBtn, tools, createdElements, savedFiles, document, element: $, resize: dispatchResize, headerResize: dispatchHeaderResize, scroll: dispatchScroll, key: dispatchKey, wheel: dispatchWheel, flushPageFrames: dispatchPageFrames, scrollCalls, scrollY: () => scrollY, goToPage, updatePageNavigation, status: () => $('#status').textContent, startButton: $('#startGemini'), localButton: $('#startLocal'), settingsButton: $('#openSettings'), beginTranslation, finishZoomGesture, rendering, window, viewSelect: viewSel };
+    return { reloadSaved: () => (savedTranslations = loadSavedTranslations()), flushSavedTranslations, state, buildRows, autoTranslateOnOpen, start, enqueue, enqueueVisiblePages, translateAll, redoBlock, translateBlockWithGemini, cancelBlockGemini, showTools, blockGeminiButton:blockGeminiBtn, redoButton:redoBtn, toggleButton:toggleBtn, tools, createdElements, savedFiles, document, element: $, resize: dispatchResize, headerResize: dispatchHeaderResize, scroll: dispatchScroll, key: dispatchKey, keyUp: dispatchKeyUp, pointerMove: dispatchPointerMove, wheel: dispatchWheel, flushPageFrames: dispatchPageFrames, scrollCalls, scrollY: () => scrollY, goToPage, updatePageNavigation, status: () => $('#status').textContent, startButton: $('#startGemini'), localButton: $('#startLocal'), settingsButton: $('#openSettings'), beginTranslation, finishZoomGesture, rendering, window, viewSelect: viewSel };
   `
     );
   context.elementStub = element;
@@ -1378,9 +1384,11 @@ test("the fit chosen in one PDF is used for the next one until the zoom is chang
   assert.equal((await open()).state.fitMode, null);
 });
 
-test("scrolling with the Cmd key held is left to the browser, while a pinch zooms", async () => {
+test("scrolling with the Cmd or Ctrl key held never zooms, while a pinch does", async () => {
   const api = await viewer();
   fitFixture(api);
+  const scrolled = [];
+  api.window.scrollBy = (x, y) => scrolled.push([x, y]);
   let prevented = 0;
   const wheel = (changes) => {
     api.wheel({
@@ -1395,14 +1403,32 @@ test("scrolling with the Cmd key held is left to the browser, while a pinch zoom
     api.flushPageFrames();
     api.finishZoomGesture();
   };
+  // The browser scrolls by itself, also with Cmd.
   wheel({ metaKey: true });
   wheel({});
   assert.equal(api.state.zoom, 1);
   assert.equal(prevented, 0);
-  // A pinch comes as a wheel event with ctrlKey, as Ctrl and the wheel do.
+  // A pinch comes as a wheel event with ctrlKey, but without the key.
   wheel({ ctrlKey: true });
-  assert.ok(api.state.zoom > 1);
-  assert.equal(prevented, 1); // the browser never zooms the page itself
+  const pinched = api.state.zoom;
+  assert.ok(pinched > 1);
+  // With the key the browser would not scroll.
+  api.key({ key: "Control", ctrlKey: true });
+  wheel({ ctrlKey: true });
+  wheel({ ctrlKey: true, deltaX: 3, deltaY: 2, deltaMode: 1 });
+  assert.equal(api.state.zoom, pinched);
+  assert.deepEqual(scrolled, [
+    [0, -40],
+    [48, 32],
+  ]);
+  api.keyUp({ key: "Control" });
+  // The key went to another frame: the pointer tells that it is held.
+  api.pointerMove({ ctrlKey: true });
+  wheel({ ctrlKey: true });
+  assert.equal(api.state.zoom, pinched);
+  api.pointerMove({ ctrlKey: false });
+  wheel({ ctrlKey: true });
+  assert.ok(api.state.zoom > pinched);
 });
 
 test("Cmd and the plus key zoom in on English and Japanese keyboards", async () => {

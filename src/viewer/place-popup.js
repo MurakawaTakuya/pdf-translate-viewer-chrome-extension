@@ -66,7 +66,13 @@ export function fitPicture({ region, size }, rect, window) {
 // draw(place) finds the picture: { page, region, size, whole, render }. region
 // is in the coordinates of the page, whole is the size of the page in them, size
 // is how much they are larger than on paper, and render(scale) draws the page.
-export function createPlacePopup({ document, shell, draw, goToPlace }) {
+export function createPlacePopup({
+  document,
+  shell,
+  controlKey,
+  draw,
+  goToPlace,
+}) {
   const { element, button } = popupElements(document);
 
   function header(place, page) {
@@ -128,6 +134,7 @@ export function createPlacePopup({ document, shell, draw, goToPlace }) {
         largest: Math.max(at.scale, LARGEST_ZOOM / found.size),
         draw: found.render,
         isOpen: () => box.isConnected,
+        controlKey,
       });
       Object.assign(keys, zoom.keys);
       fill(found.page, view);

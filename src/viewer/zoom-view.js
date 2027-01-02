@@ -1,5 +1,5 @@
-// A picture in a box that can be scrolled and zoomed by itself: a pinch, or Ctrl
-// and the wheel, over it; + - 0; a double click for the part under the mouse.
+// A picture in a box that can be scrolled and zoomed by itself: a pinch over it;
+// + - 0; a double click for the part under the mouse.
 
 const STEP = 1.25;
 const CLOSER = 2; // by a double click
@@ -17,6 +17,7 @@ export function createZoomView({
   largest,
   draw,
   isOpen,
+  controlKey,
 }) {
   const smallest = () =>
     Math.min(
@@ -89,6 +90,10 @@ export function createZoomView({
       event.preventDefault();
       event.stopPropagation(); // or the page behind it would zoom
       const lines = event.deltaMode === 1 ? 16 : 1;
+      if (controlKey.isHeld()) {
+        view.scrollBy((event.deltaX || 0) * lines, event.deltaY * lines);
+        return;
+      }
       const change = Math.exp(-event.deltaY * lines * PINCH);
       zoomTo(scale * change, ...inView(event));
     },
