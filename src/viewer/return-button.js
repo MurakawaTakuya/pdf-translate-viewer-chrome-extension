@@ -1,4 +1,4 @@
-// After a jump to the bibliography: a button that leads back to the place the
+// After a jump inside the PDF: a button that leads back to the place the
 // reader came from. A place is the point of a page in the middle of the window,
 // so that it stays right when the zoom or the view changes in between.
 export function createReturnButton({ document, window, rows, boxOf }) {
@@ -40,13 +40,13 @@ export function createReturnButton({ document, window, rows, boxOf }) {
       hide();
       place = next;
     },
-    show() {
+    show(name = "引用の位置") {
       if (!place || Math.abs(distance()) < middle()) return hide();
       bar = document.createElement("div");
       bar.className = "return-bar";
       const back = document.createElement("button");
       back.type = "button";
-      back.textContent = `↩ 引用の位置に戻る（${place.row.index}ページ）`;
+      back.textContent = `↩ ${name}に戻る（${place.row.index}ページ）`;
       back.onclick = goBack;
       const close = document.createElement("button");
       close.type = "button";

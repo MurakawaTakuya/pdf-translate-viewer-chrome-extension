@@ -29,13 +29,20 @@ import {
   createCitation,
   createLink,
   createLinkLayer,
+  createPlaceLink,
   linkedText,
   pageLinks,
 } from "./links.js";
 import { loadDocumentReferences } from "../pdf/document-references.js";
 import { citationGroups, citedText } from "../pdf/citation-marks.js";
+import { pagePlaces, placedText } from "../pdf/places.js";
+import { placeRegion } from "../pdf/place-region.js";
+import { drawingGeometry } from "../pdf/figure-regions.js";
 import { segmentBox } from "../pdf/text-lines.js";
 import { createReferenceLookup } from "../citations/reference-lookup.js";
+import { createHover } from "./hover.js";
+import { createPopup } from "./popup.js";
+import { createPlacePopup, placeName } from "./place-popup.js";
 import { createReferencePopup } from "./reference-popup.js";
 import { createReturnButton } from "./return-button.js";
 import { resolvePdfSource, viewerDestinationUrl } from "./pdf-source.js";
@@ -115,9 +122,25 @@ state.plamoModel = null;
 let pageNavigationFrame = null;
 let citationDialog = null;
 let autoTranslatePending = true;
-const referencePopup = createReferencePopup({
+const popup = createPopup({ document, window });
+const placePopup = createPlacePopup({
   document,
   window,
+  shell: popup,
+  draw: (place) => drawPlace(place),
+  goToPlace: (place) => goToPlace(place),
+});
+// 図や表は、マウスを乗せただけで出す
+const placeHover = createHover({
+  shell: popup,
+  open: (place, element, { hover }) =>
+    placePopup.open(place, { ...popupPosition(element), focus: !hover }).box,
+  setTimeout: (run, ms) => setTimeout(run, ms),
+  clearTimeout: (timer) => clearTimeout(timer),
+});
+const referencePopup = createReferencePopup({
+  document,
+  shell: popup,
   lookup: createReferenceLookup(),
   goToEntry: (entry) => goToReference(entry),
 });
@@ -316,7 +339,7 @@ function applyZoom(anchor = null, { deferRender = false } = {}) {
     pagesEl.classList.remove("zoom-preview");
     gesture.resolve();
   }
-  referencePopup.close(); // 引用番号の位置が変わる
+  popup.close(); // 引用番号の位置が変わる
   const ratio = anchor
     ? null
     : scrollY / Math.max(1, document.documentElement.scrollHeight);
@@ -1028,6 +1051,27 @@ function showLinks(r) {
           )
         )
       );
+    r.places = pagePlaces({
+      pages: found.lines,
+      annotations,
+      captions: found.captions,
+      isEntryLine: found.references.isEntryLine,
+      entryOf: found.entryOf,
+      targetOf: found.targetOf,
+      page: r.index - 1,
+      viewport: r.vp,
+      measure: measureText,
+    });
+    if (r.places.length)
+      addToLinkLayers(r, () =>
+        r.places.map((place) =>
+          createPlaceLink(
+            document,
+            { place, name: placeName(place) },
+            placeActions(place)
+          )
+        )
+      );
   })().catch((error) => {
     r.linksP = null; // 次に描くときにもう一度読む
     console.error("リンクを読み込めませんでした", error);
@@ -1045,20 +1089,92 @@ function documentReferences() {
   return documentReferencesP;
 }
 
-function openCitation(group, index, element) {
+function popupPosition(element) {
   // 行をまたぐ引用では、最後の行の下に出す（紙面の上では、行ごとの枠が子にある）
   const lines = (element.lastElementChild || element).getClientRects();
-  referencePopup.open(group, index, {
+  return {
     rect: lines[lines.length - 1],
     top: $("header").getBoundingClientRect().bottom,
     from: element,
+  };
+}
+function openCitation(group, index, element) {
+  referencePopup.open(group, index, popupPosition(element));
+}
+
+// ---------- 本文の「Fig. 3」「Sec. 4.2」など → その場所 ----------
+const IN_POPUP = ["figure", "table", "equation", "algorithm", "theorem"];
+const placeActions = (place) =>
+  IN_POPUP.includes(place.kind) ? placeHover : { press: goToPlace };
+
+// ポップアップに出す部分と、そのページの描き方
+async function drawPlace(place) {
+  const index = place.caption?.page ?? place.target.page;
+  const { lines } = await documentReferences();
+  const page = await state.pdf.getPage(index + 1);
+  const viewport =
+    state.rows[index]?.vp ??
+    page.getViewport({ scale: state.rows[0].vp.scale });
+  const region = placeRegion(place, {
+    pages: lines,
+    page: index,
+    viewport,
+    geometry: drawingGeometry(await page.getOperatorList(), viewport),
   });
+  return {
+    page: index,
+    region,
+    size: viewport.scale,
+    async render(scale, pixelRatio) {
+      const pixels = Math.min(
+        scale * pixelRatio,
+        Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height))
+      );
+      const canvas = makeCanvas(viewport, pixels);
+      canvas.style.width = viewport.width * scale + "px";
+      canvas.style.height = viewport.height * scale + "px";
+      await page.render({
+        canvasContext: canvas.getContext("2d"),
+        viewport,
+        transform: [pixels, 0, 0, pixels, 0, 0],
+      }).promise;
+      return canvas;
+    },
+  };
+}
+
+// 図や節のところへ動かして、説明文か見出しの行にしばらく色を付ける
+async function goToPlace(place) {
+  const { page, x, y } = place.target ?? place.caption;
+  const index = place.caption?.page ?? page;
+  const { lines } = await documentReferences();
+  const line =
+    place.caption?.line ??
+    lines[index]
+      .filter(({ parts: [{ item }] }) => {
+        const [, , , , left, base] = item.transform;
+        return (
+          base < y + 4 && base > y - 60 && Math.abs(left - (x ?? left)) < 330
+        );
+      })
+      .sort(
+        (a, b) => b.parts[0].item.transform[5] - a.parts[0].item.transform[5]
+      )[0];
+  if (line) jumpToLines([{ page: index, line }], "元の位置");
+  else if (state.rows[index]) {
+    returnButton.remember();
+    goToPage(index + 1);
+    returnButton.show("元の位置");
+  }
 }
 
 // 参考文献の一覧の、その文献のところへ動かして、しばらく色を付ける
 function goToReference(entry) {
+  jumpToLines(entry.lines);
+}
+function jumpToLines(lines, from) {
   const marks = [];
-  for (const { page, line } of entry.lines) {
+  for (const { page, line } of lines) {
     const r = state.rows[page];
     if (!r) return; // まだ読み込んでいないページ
     const box = segmentBox(line, 0, line.text.length, r.vp, measureText);
@@ -1073,7 +1189,7 @@ function goToReference(entry) {
   }
   returnButton.remember();
   marks[viewSel.value === "ja" ? 1 : 0].scrollIntoView({ block: "center" });
-  returnButton.show();
+  returnButton.show(from);
   setTimeout(() => marks.forEach((mark) => mark.remove()), 2500);
 }
 
@@ -1428,10 +1544,20 @@ function renderRuns(el, text) {
         return linkedText(run.t, el._row?.links).flatMap((part) =>
           part.url
             ? createLink(document, part.url, part.text)
-            : citedText(part.text, el._row?.citations).map((piece) =>
+            : citedText(part.text, el._row?.citations).flatMap((piece) =>
                 piece.group
                   ? createCitation(document, piece, openCitation)
-                  : document.createTextNode(piece.text)
+                  : placedText(piece.text, el._row?.places, {
+                      caption: el._b?.kind === "caption",
+                    }).map((place) =>
+                      place.place
+                        ? createPlaceLink(
+                            document,
+                            place,
+                            placeActions(place.place)
+                          )
+                        : document.createTextNode(place.text)
+                    )
               )
         );
       const e = document.createElement(run.s); // <sub> / <sup>
@@ -3296,7 +3422,7 @@ for (const type of ["pointerup", "pointercancel", "dragend"])
 window.addEventListener("pointerdown", (e) => {
   if (!e.target?.closest?.(".link-layer"))
     document.body.dataset.selecting = "on";
-  if (!referencePopup.contains(e.target)) referencePopup.close();
+  if (!popup.contains(e.target) && !placeHover.owns(e.target)) popup.close();
   if (!$("#downloadMenu").hidden && !e.target?.closest?.(".download-control"))
     closeDownloadMenu();
   if (!e.target?.closest?.(".engine-control")) {
@@ -3306,7 +3432,7 @@ window.addEventListener("pointerdown", (e) => {
 });
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    referencePopup.close({ focus: true });
+    popup.close({ focus: true });
     closeDownloadMenu();
     ++modelMenuRequest;
     closeModelMenus();

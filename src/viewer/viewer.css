@@ -1107,7 +1107,7 @@ body[data-selecting] .link-layer span {
   cursor: pointer;
 }
 /* 押せる番号を、乗せる前から下線で示す。紙面は暗い表示でも白いので、色は固定する */
-.link-layer .citation-mark span {
+.link-layer :is(.citation-mark, .paper-number) span {
   border-bottom: 1.5px solid rgba(26, 115, 232, 0.6);
   border-radius: 0;
 }
@@ -1181,6 +1181,17 @@ body[data-selecting] .link-layer span {
 .reference-popup header {
   justify-content: space-between;
   border-bottom: 1px solid var(--border);
+  /* ここを掴んで動かせる */
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.reference-popup header button {
+  cursor: pointer;
+}
+.reference-popup.moving,
+.reference-popup.moving * {
+  cursor: grabbing;
 }
 .reference-popup footer {
   padding-bottom: 14px;
@@ -1290,6 +1301,36 @@ body[data-selecting] .link-layer span {
 }
 .reference-popup .reference-button:hover {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* 「Fig. 3」などを押したときの、図や表のポップアップ */
+.place-title {
+  font-weight: 700;
+}
+.place-title span {
+  margin-left: 8px;
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  font-size: 12px;
+  font-weight: 400;
+}
+/* ページ全体を描いて、図のところを見せる。中でスクロールすると、まわりも見える */
+.place-view {
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #fff;
+  scrollbar-width: thin;
+}
+.place-view:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.place-view canvas {
+  display: block;
+}
+.reference-popup .place-title ~ .reference-controls .reference-button {
+  margin-right: 6px;
+  padding: 4px 12px;
+  font-size: 12px;
 }
 
 /* PDF.js 4.10 text-layer layout, adapted from mozilla/pdf.js.
