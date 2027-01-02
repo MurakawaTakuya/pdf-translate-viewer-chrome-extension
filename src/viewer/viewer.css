@@ -1181,6 +1181,17 @@ body[data-selecting] .link-layer span {
 .reference-popup header {
   justify-content: space-between;
   border-bottom: 1px solid var(--border);
+  /* ここを掴んで動かせる */
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.reference-popup header button {
+  cursor: pointer;
+}
+.reference-popup.moving,
+.reference-popup.moving * {
+  cursor: grabbing;
 }
 .reference-popup footer {
   padding-bottom: 14px;

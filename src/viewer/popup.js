@@ -1,6 +1,8 @@
 // The box that opens beside something in the text. One is open at a time.
 
 export const MARGIN = 8; // to the edges of the window
+const HOLD = 120; // of the title bar that stays in the window
+const SLIP = 3; // a press that moves less is not a drag
 
 export const popupElements = (document) => {
   const element = (tag, className = "", text = "") => {
@@ -57,6 +59,42 @@ export function createPopup({ document, window }) {
       "px";
   }
 
+  // The title bar moves the popup. Where the reader puts it, it stays on the
+  // screen while the page scrolls.
+  function makeMovable(moved, toolbar) {
+    let grip = null;
+    const { style, classList } = moved;
+    moved.addEventListener("pointerdown", (event) => {
+      if (event.button || !event.target.closest("header")) return;
+      if (event.target.closest("button, a")) return;
+      const { left, top } = moved.getBoundingClientRect();
+      const { clientX: x, clientY: y } = event;
+      grip = { x, y, dx: x - left, dy: y - top, moving: false };
+      moved.setPointerCapture(event.pointerId);
+    });
+    moved.addEventListener("pointermove", (event) => {
+      if (!grip) return;
+      const { clientX: x, clientY: y } = event;
+      if (!grip.moving) {
+        if (Math.hypot(x - grip.x, y - grip.y) < SLIP) return;
+        grip.moving = true;
+        classList.add("moving");
+        style.position = "fixed";
+        style.bottom = "";
+      }
+      const { clientWidth, clientHeight } = document.documentElement;
+      const clamp = (value, from, to) => Math.max(from, Math.min(value, to));
+      const width = moved.offsetWidth;
+      style.left = clamp(x - grip.dx, HOLD - width, clientWidth - HOLD) + "px";
+      style.top = clamp(y - grip.dy, toolbar, clientHeight - 40) + "px";
+    });
+    for (const type of ["pointerup", "pointercancel"])
+      moved.addEventListener(type, () => {
+        grip = null;
+        classList.remove("moving");
+      });
+  }
+
   return {
     get isOpen() {
       return !!box;
@@ -96,6 +134,7 @@ export function createPopup({ document, window }) {
         event.preventDefault();
         event.stopPropagation();
       };
+      makeMovable(box, top);
       document.body.append(box);
       place(rect, top);
       setWidth(rect, width);

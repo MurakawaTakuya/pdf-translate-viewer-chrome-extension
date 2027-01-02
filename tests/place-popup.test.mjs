@@ -37,6 +37,12 @@ function fakeWindow() {
     remove() {
       this.isConnected = false;
     },
+    listeners: {},
+    addEventListener(type, run) {
+      this.listeners[type] = run;
+    },
+    setPointerCapture() {},
+    classList: { add() {}, remove() {} },
     scrollTo(left, top) {
       this.scrolled = [Math.round(left), Math.round(top)];
     },
@@ -274,4 +280,38 @@ test("nothing opens under a finger, while selecting text, or over another popup"
   f.shell.close();
   f.hover.press("図1", a);
   assert.deepEqual(f.opened, [["図1", false]]);
+});
+
+test("the title bar moves the popup, and it stays on the screen there", () => {
+  const { document, window } = fakeWindow();
+  const shell = createPopup({ document, window });
+  const rect = { left: 300, right: 350, top: 200, bottom: 212 };
+  const { box } = shell.open({ rect, top: 60, label: "図3" });
+  box.offsetWidth = 400;
+  box.getBoundingClientRect = () => ({ left: 276, top: 218 });
+  const on = (...names) => ({
+    closest: (selector) => names.some((name) => selector.includes(name)),
+  });
+  const send = (type, clientX, clientY, target) =>
+    box.listeners[type]({ clientX, clientY, target, button: 0, pointerId: 1 });
+  const drag = (target, x, y) => {
+    send("pointerdown", 300, 230, target);
+    send("pointermove", x, y);
+    send("pointerup", x, y);
+  };
+  const at = () => [box.style.position, box.style.left, box.style.top];
+  const before = at();
+  drag(on("header", "button"), 700, 500); // a press on a button of the bar
+  drag(on("div"), 700, 500); // the picture
+  drag(on("header"), 301, 231); // a click that slipped a little
+  assert.deepEqual(at(), before);
+  drag(on("header"), 700, 500);
+  assert.deepEqual(at(), ["fixed", "676px", "488px"]);
+  send("pointermove", 10, 10); // let go
+  assert.deepEqual(at(), ["fixed", "676px", "488px"]);
+  // The bar cannot get lost under the toolbar or outside the window.
+  drag(on("header"), -900, -900);
+  assert.deepEqual(at(), ["fixed", "-280px", "60px"]);
+  drag(on("header"), 5000, 5000);
+  assert.deepEqual(at(), ["fixed", "1380px", "960px"]);
 });
