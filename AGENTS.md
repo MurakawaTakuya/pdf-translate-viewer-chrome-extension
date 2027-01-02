@@ -32,7 +32,7 @@ GitHubのReleaseに付ける配布用のzipは、次の手順で作る。
 CIのテストは保存した応答で動くので、会議のサイトや書誌サービスに実際に問い合わせたときの正しさは確かめられない。次の順で確かめ、結果をユーザーに報告する。
 
 1. `npm run check`を通す。
-2. 手で確かめた正解との比較を、実際のサービスで回す。すべてOKであること（OpenReviewのSKIPは可）。
+2. 手で確かめた正解との比較を、実際のサービスで回す。すべてOKであること（OpenReviewとCVFのSKIPは可。CVFがSKIPになったら、下の「CVFがスクリプトを断るとき」も行う）。
 
    ```sh
    node scripts/evaluation/bibliography-accuracy.mjs --run
@@ -55,6 +55,15 @@ CIのテストは保存した応答で動くので、会議のサイトや書誌
    - **別の論文の引用（見つかった引用で題名が正解と違うもの）が1件でも出たら、直すまで先に進まない。**
    - 正解率が下がったものは、すべて原因を調べて報告する。外部のデータの変化（会議のサイトの作りの変更など）か、コードの後退かを分ける。
 5. 数字が変わったら、`reports/bibliography-accuracy.md`、3つの詳しい報告（`reports/bibliography-accuracy-sample.md`、`reports/bibliography-accuracy-heldout.md`、`reports/bibliography-accuracy-recent.md`）、READMEの数字を更新する。研究室のNotionの紹介ページにも正解率を載せているので、変わったことをユーザーに伝える（書き込みはユーザーのOKを取ってから）。
+
+### CVFがスクリプトを断るとき
+
+CVF（CVPR・ICCV・WACVの公式サイト）は、2027年1月から、スクリプトと自動操作のブラウザに403を返す。普段のChromeと拡張機能からは使えるので、コードの後退ではない。評価のスクリプトは、CVFが403を返す間、CVFが要る論文をSKIPにして数えない。
+
+- 普段のChromeで https://arxiv.org/pdf/2301.08243 を開き、ツールバーの引用ボタンを押して、「取得元」が「CVF公式」で始まり、題名・著者・年・会議名が`scripts/evaluation/bibliography-golden.json`の正解と合うことを確かめる。エージェントは拡張機能の画面を操作できないので、ユーザーに頼む。
+- 「取得元」が「CVF公式」にならないときは、拡張機能もCVFに断られている。ユーザーに伝えて、直し方を相談する。
+- ブラウザを装うなどして、スクリプトからの403を避けない。
+- 報告には、CVFの何件を確かめられなかったかを書く。正解率はCVFを除いた数字になるので、`reports/`とREADMEの数字（CVFを含む）とは会議ごとに比べ、書き換えない。
 
 ### 評価を公正に保つ
 

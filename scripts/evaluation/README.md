@@ -129,7 +129,7 @@ Listing the cases makes no requests. `--run` downloads each PDF and queries the 
 node scripts/evaluation/bibliography-accuracy.mjs --run
 ```
 
-A case marked `optional` (OpenReview, which blocks scripted downloads with a bot check) is reported as SKIP when the site refuses the script. Add a case to the JSON when a new site or a reported wrong citation needs a regression check; take the expected values from the publisher's page, not from this tool's output.
+A case marked `optional` (OpenReview, which blocks scripted downloads with a bot check) is reported as SKIP when the site refuses the script. CVF has answered scripts with 403 since January 2027; while it does, the cases that need it are SKIP too (the arXiv case is still checked for everything but its source), and one CVF paper is checked by hand in an ordinary Chrome, as described in `AGENTS.md`. Add a case to the JSON when a new site or a reported wrong citation needs a regression check; take the expected values from the publisher's page, not from this tool's output.
 
 ### Random-sample accuracy
 
@@ -140,7 +140,7 @@ node scripts/evaluation/bibliography-sample.mjs --output sample.json --seed 2026
 node scripts/evaluation/bibliography-eval.mjs --sample scripts/evaluation/bibliography-sample.json --output out/sample --run
 ```
 
-Freeze (commit) a new sample before running anything on it, and keep fixes out of a sample that is used to check them. Results are appended to `OUT/results.jsonl`; a rerun retries only the runs that failed (network errors), and `OUT/report.md` is rewritten after every paper. The two committed samples and their results are summarized in [reports/bibliography-accuracy.md](../../reports/bibliography-accuracy.md).
+Freeze (commit) a new sample before running anything on it, and keep fixes out of a sample that is used to check them. Results are appended to `OUT/results.jsonl`; a rerun retries only the runs that failed (network errors), and `OUT/report.md` is rewritten after every paper. While CVF refuses scripts, its papers are left out and the report says how many. The two committed samples and their results are summarized in [reports/bibliography-accuracy.md](../../reports/bibliography-accuracy.md).
 
 ## Translation engine comparison
 

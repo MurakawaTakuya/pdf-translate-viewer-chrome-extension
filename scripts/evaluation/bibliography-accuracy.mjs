@@ -9,6 +9,7 @@ import {
   titlesAgree,
 } from "../../src/citations/citations.js";
 import { bibtexRecord } from "../../src/citations/local-citations.js";
+import { CVF_ADVICE, cvfRefusal, onCvf } from "./cvf-access.mjs";
 
 const root = new URL("../../", import.meta.url);
 const golden = JSON.parse(
@@ -35,7 +36,7 @@ const norm = (s) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]/gu, "");
 
-async function check(c) {
+async function check(c, { source = true } = {}) {
   const response = await fetch(c.pdf, { signal: AbortSignal.timeout(60000) });
   if (!response.ok) throw new Error(`PDF HTTP ${response.status}`);
   const data = new Uint8Array(await response.arrayBuffer());
@@ -50,7 +51,7 @@ async function check(c) {
   const e = c.expect,
     problems = [];
   const first = record.authors[0];
-  if (e.source && !result.version.includes(e.source))
+  if (source && e.source && !result.version.includes(e.source))
     problems.push(`source "${result.version}"`);
   if (norm(record.title) !== norm(e.title))
     problems.push(`title "${record.title}"`);
@@ -67,10 +68,26 @@ async function check(c) {
 }
 
 let failed = 0,
-  skipped = 0;
+  skipped = 0,
+  refusedByCvf = false;
 for (const c of cases) {
+  const refusal = c.expect.source === "CVF公式" ? await cvfRefusal() : "";
+  if (refusal) refusedByCvf = true;
+  if (refusal && onCvf(c.pdf)) {
+    skipped++;
+    console.log(`SKIP  ${c.name}\n    PDF ${refusal}`);
+    continue;
+  }
   try {
-    const { result, problems } = await check(c);
+    const { result, problems } = await check(c, { source: !refusal });
+    if (refusal && !problems.length) {
+      // The extension falls back to another record of the same paper.
+      skipped++;
+      console.log(
+        `SKIP  ${c.name}  [${result.version}]\n    all but the source match; CVF ${refusal}`
+      );
+      continue;
+    }
     if (problems.length) failed++;
     console.log(
       `${problems.length ? "NG" : "OK"}  ${c.name}  [${result.version}]${
@@ -93,4 +110,5 @@ console.log(
   `\n${cases.length - failed - skipped}/${cases.length - skipped} matched the ground truth` +
     (skipped ? ` (${skipped} skipped)` : "")
 );
+if (refusedByCvf) console.log(CVF_ADVICE);
 process.exitCode = failed ? 1 : 0;
