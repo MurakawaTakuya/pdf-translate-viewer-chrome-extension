@@ -19,6 +19,7 @@ import {
   titlesAgree,
 } from "../../src/citations/citations.js";
 import { bibtexRecord } from "../../src/citations/local-citations.js";
+import { CVF_ADVICE, cvfRefusal, onCvf } from "./cvf-access.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name) =>
@@ -202,13 +203,27 @@ async function evaluate({ paper, scenario }) {
 }
 
 const pct = (n, d) => (d ? `${((100 * n) / d).toFixed(0)}% (${n}/${d})` : "—");
+// Papers of CVF are left out while it refuses scripts: even the arXiv and the
+// local PDF would be cited from another record than the one they are scored by.
+const unchecked = selected.some((p) => onCvf(p.pdf)) ? await cvfRefusal() : "";
 function report(results) {
+  const left = unchecked
+    ? selected.filter(
+        (p) => onCvf(p.pdf) && !results.some((r) => r.id === p.id)
+      )
+    : [];
   const lines = [
     "# 引用（BibTeX）の正確さの評価",
     "",
     `標本: ${papers.length}本（乱数の種 ${seed}）。正解は各会議の公式BibTeX（PLOSはCrossrefの登録情報）。`,
     "「全体の正解」は、題名・著者全員（順番も）・年・会議名がすべて正解と一致したもの。見つからなかった・失敗したものは不正解として数える。",
     "",
+    ...(left.length
+      ? [
+          `**確認できず**: CVFがスクリプトを断っている（${unchecked}）ため、${[...new Set(left.map((p) => p.venue))].join("・")}の${left.length}本は数えていない。`,
+          "",
+        ]
+      : []),
   ];
   for (const [s, name] of Object.entries(SCENARIOS)) {
     const rs = results.filter((r) => r.scenario === s);
@@ -290,6 +305,10 @@ function report(results) {
 for (const run of runs) {
   const key = `${run.paper.id}|${run.scenario}`;
   if (done.has(key) && done.get(key).status !== "error") continue;
+  if (unchecked && onCvf(run.paper.pdf)) {
+    console.log(`SKIP  ${key}  CVF ${unchecked}`);
+    continue;
+  }
   const result = await evaluate(run);
   done.set(key, result);
   await appendFile(resultsPath, JSON.stringify(result) + "\n");
@@ -300,4 +319,5 @@ for (const run of runs) {
   await sleep(run.scenario === "B" ? 3000 : 1500); // be gentle with the services
 }
 await writeFile(`${outDir}/report.md`, report([...done.values()]));
+if (unchecked) console.log(CVF_ADVICE);
 console.log(`report: ${outDir}/report.md`);
