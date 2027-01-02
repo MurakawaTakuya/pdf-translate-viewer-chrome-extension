@@ -155,16 +155,10 @@ if (SAFARI)
 // ---------- ポップアップ・ビューアからの依頼 ----------
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg.type === "openInViewer") {
-    // Explicitly select this viewer. Reloading the original URL could instead
-    // reopen another extension that has higher MIME-handler priority.
-    // Normal PDF navigation still uses the original-URL MIME route.
-    chrome.storage.session
-      .remove(`nativePdf:${msg.tabId}`)
-      .then(() => chrome.tabs.update(msg.tabId, { url: toViewer(msg.url) }))
-      .then(
-        () => reply({ ok: true }),
-        (e) => reply({ ok: false, error: e.message })
-      );
+    openInViewer(msg.tabId, msg.url).then(
+      () => reply({ ok: true }),
+      (e) => reply({ ok: false, error: e.message })
+    );
     return true;
   }
   if (msg.type === "openOriginal") {
@@ -249,6 +243,77 @@ function waitForPdfAddress(tabId, url) {
     });
   });
   return { promise, cancel: () => finish({ cancelled: true }) };
+}
+
+// 「このPDFを翻訳ビューアで開く」。自動切り替えがONなら、元のURLのまま読み込み直す。
+// ほかのPDF拡張が優先されているときと、OFFのときは、viewer.html?file=… で開く
+async function openInViewer(tabId, url) {
+  await chrome.storage.session.remove(`nativePdf:${tabId}`);
+  const openByAddress = () => chrome.tabs.update(tabId, { url: toViewer(url) });
+  if (!mimeHandler || !(await isAutoOpen())) return openByAddress();
+  // gsr in the fragment asks for Scholar or Chrome's viewer (see pdf-source.js).
+  const target = new URL(url);
+  const hash = new URLSearchParams(target.hash.slice(1));
+  if (hash.has("gsr")) {
+    hash.delete("gsr");
+    target.hash = hash.toString();
+  }
+  const watch = watchPdfHandler(tabId, target.href, openByAddress);
+  let address;
+  try {
+    if (target.href !== url) {
+      address = waitForPdfAddress(tabId, target.href);
+      await chrome.tabs.update(tabId, { url: target.href });
+      const result = await address.promise;
+      if (result.error) throw result.error;
+      if (result.newDocument) return;
+    }
+    await chrome.tabs.reload(tabId);
+  } catch {
+    watch.cancel();
+    return openByAddress();
+  } finally {
+    address?.cancel();
+  }
+}
+
+// Chrome shows a PDF in a frame of the extension that handles it. Calls
+// openByAddress when that is not this viewer: another extension has priority,
+// or the address no longer answers with a PDF.
+function watchPdfHandler(tabId, url, openByAddress) {
+  const { onCommitted, onCompleted, onErrorOccurred } = chrome.webNavigation;
+  let timer;
+  const cancel = () => {
+    clearTimeout(timer);
+    onCommitted.removeListener(committed);
+    onCompleted.removeListener(completed);
+    onErrorOccurred.removeListener(failed);
+  };
+  const giveUp = () => {
+    cancel();
+    // The tab may be gone by now.
+    Promise.resolve(openByAddress()).catch(() => {});
+  };
+  const committed = (details) => {
+    if (details.tabId !== tabId) return;
+    if (details.frameId === 0) {
+      if (details.url.split("#")[0] !== url.split("#")[0]) cancel();
+    } else if (details.url.startsWith(VIEWER)) cancel();
+    else if (details.url.startsWith("chrome-extension:")) giveUp();
+  };
+  // The frame of the handler comes right after the page around it.
+  const completed = (details) => {
+    if (details.tabId !== tabId || details.frameId !== 0) return;
+    clearTimeout(timer);
+    timer = setTimeout(giveUp, 3000);
+  };
+  const failed = (details) => {
+    if (details.tabId === tabId && details.frameId === 0) cancel();
+  };
+  onCommitted.addListener(committed);
+  onCompleted.addListener(completed);
+  onErrorOccurred.addListener(failed);
+  return { cancel };
 }
 
 // 翻訳ビューアを通さずに、このPDFだけ通常のビューアで開く（自動切り替えが ON のままでも）
