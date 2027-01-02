@@ -1,8 +1,8 @@
 // The popup of a citation in the text: the papers it cites, one at a time.
 import { entryName } from "../pdf/citation-marks.js";
 import { referenceTitle } from "../citations/reference-lookup.js";
+import { popupElements } from "./popup.js";
 
-const MARGIN = 8;
 const SHOWN_AUTHORS = 5;
 
 // The authors, or as the PDF prints them where the record has only one of them.
@@ -44,23 +44,8 @@ const labelOf = (entry) => {
   return `${name} ${year}`.trim() || "?";
 };
 
-export function createReferencePopup({ document, window, lookup, goToEntry }) {
-  const element = (tag, className = "", text = "") => {
-    const el = document.createElement(tag);
-    if (className) el.className = className;
-    if (text) el.textContent = text;
-    return el;
-  };
-  const button = (className, text, label, run) => {
-    const el = element("button", className, text);
-    el.type = "button";
-    if (label) {
-      el.title = label;
-      el.setAttribute("aria-label", label);
-    }
-    el.onclick = run;
-    return el;
-  };
+export function createReferencePopup({ document, shell, lookup, goToEntry }) {
+  const { element, button } = popupElements(document);
   const link = (className, text, url) => {
     const el = element("a", className, text);
     el.href = url;
@@ -70,36 +55,9 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
   };
 
   let popup = null,
-    opener = null,
     group = null,
     index = 0;
-
-  function close({ focus = false } = {}) {
-    if (!popup) return;
-    popup.remove();
-    popup = group = null;
-    if (focus) opener?.focus?.({ preventScroll: true });
-    opener = null;
-  }
-
-  // Below the citation, or above it where there is more room. Above, its lower
-  // edge is fixed, so that it does not cover the citation when it grows.
-  function place(rect, top) {
-    const { clientWidth, clientHeight } = document.documentElement;
-    const width = Math.min(570, clientWidth - 2 * MARGIN);
-    popup.style.width = width + "px";
-    popup.style.left =
-      window.scrollX +
-      Math.max(MARGIN, Math.min(rect.left - 24, clientWidth - width - MARGIN)) +
-      "px";
-    const below = clientHeight - rect.bottom,
-      above = rect.top - top;
-    if (below >= 320 || below >= above)
-      popup.style.top = window.scrollY + rect.bottom + 6 + "px";
-    else
-      popup.style.bottom =
-        clientHeight - (window.scrollY + rect.top) + 6 + "px";
-  }
+  const { close } = shell;
 
   function header() {
     const head = element("header");
@@ -220,11 +178,12 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
   }
 
   async function show(next) {
-    if (!popup || next < 0 || next >= group.entries.length) return;
+    if (next < 0 || next >= group.entries.length) return;
     index = next;
     const shown = popup,
       entry = group.entries[index];
-    const current = () => popup === shown && group?.entries[index] === entry;
+    const current = () =>
+      popup === shown && shown.isConnected && group.entries[index] === entry;
     const hadFocus = popup.contains(document.activeElement);
     const fill = (body, paper) => {
       popup.replaceChildren(header(), body, footer(entry, paper));
@@ -269,31 +228,17 @@ export function createReferencePopup({ document, window, lookup, goToEntry }) {
   }
 
   return {
-    get isOpen() {
-      return !!popup;
-    },
-    contains: (node) => !!popup?.contains(node),
-    close,
-    // rect: where the citation is on the screen; top: the lower edge of the toolbar.
-    open(nextGroup, nextIndex, { rect, top = 0, from = null }) {
-      close();
+    // at: where the citation is, as createPopup() takes it.
+    open(nextGroup, nextIndex, at) {
       group = nextGroup;
-      opener = from;
-      popup = element("section", "reference-popup");
-      popup.tabIndex = -1;
-      popup.setAttribute("role", "dialog");
-      popup.setAttribute("aria-label", "引用文献");
-      popup.onkeydown = (event) => {
-        if (event.key === "Escape") close({ focus: true });
-        else if (event.key === "ArrowLeft") show(index - 1);
-        else if (event.key === "ArrowRight") show(index + 1);
-        else return;
-        event.preventDefault();
-        event.stopPropagation();
-      };
-      document.body.append(popup);
-      place(rect, top);
-      popup.focus({ preventScroll: true });
+      popup = shell.open({
+        ...at,
+        label: "引用文献",
+        keys: {
+          ArrowLeft: () => show(index - 1),
+          ArrowRight: () => show(index + 1),
+        },
+      }).box;
       return show(nextIndex);
     },
   };

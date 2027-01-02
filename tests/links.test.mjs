@@ -6,6 +6,7 @@ import {
   createLinkLayer,
   linkedText,
   pageLinks,
+  paperLinks,
   printedLinks,
   safeUrl,
 } from "../src/viewer/links.js";
@@ -275,4 +276,60 @@ test("links open in a new tab, above the original and below the translations", a
   assert.match(css, /\.blk\.off a \{\s*visibility: hidden;/);
   // Hovering one line of a link highlights the others.
   assert.match(css, /\.link-layer a:hover span \{\s*background:/);
+});
+
+test("the sites that papers name without https:// become links", () => {
+  const eol = { eol: true };
+  assert.deepEqual(
+    printedUrls([
+      item(
+        "Code: github.com/a/b. Page (x-y.github.io) and me@github.com/x",
+        50,
+        700,
+        eol
+      ),
+      item("github.com alone, see video-motion-", 50, 688, eol),
+      item("customization.github.io for more", 50, 676, eol), // half a name
+    ]),
+    ["https://github.com/a/b", "https://x-y.github.io/"]
+  );
+});
+
+test("the numbers of papers lead to their pages, also when broken over lines", () => {
+  const eol = { eol: true };
+  const links = paperLinks(
+    [
+      item("[1] A. arXiv preprint arXiv:2310.08465v2, 2023.", 50, 700, eol),
+      item("[2] B. CoRR, abs/1810.04805, 2018. arXiv:2301.", 50, 688, eol),
+      item("08243. C. arXiv:hep-th/9901001, arXiv:0706.1234", 50, 676, eol),
+      item("[3] D. doi:10.1109/CVPR.2016.90.", 50, 664, eol),
+      item("[4] E. 10.18653/v1/2020.conll-1.", 50, 652, eol),
+      item("29 and 10.48550/arXiv. 2301 arXiv:2313.08465", 50, 640, eol),
+      item("arXiv:1706.0376 https://arxiv.org/abs/2301.08243", 50, 628, eol),
+    ],
+    viewport
+  );
+  assert.deepEqual(
+    links.map((link) => link.url.replace("https://", "")),
+    [
+      "arxiv.org/abs/2310.08465",
+      "arxiv.org/abs/1810.04805",
+      "arxiv.org/abs/2301.08243",
+      "arxiv.org/abs/hep-th/9901001",
+      "arxiv.org/abs/0706.1234",
+      "doi.org/10.1109/CVPR.2016.90",
+    ]
+  );
+  assert.equal(links[2].boxes.length, 2);
+  // A link that the PDF has at the same place wins.
+  const own = {
+    subtype: "Link",
+    url: "https://a.org/",
+    rect: [50, 698, 290, 710],
+  };
+  const items = [item("[1] A. arXiv preprint arXiv:2310.08465", 50, 700)];
+  assert.deepEqual(
+    pageLinks([own], items, viewport).map((link) => link.url),
+    ["https://a.org/"]
+  );
 });

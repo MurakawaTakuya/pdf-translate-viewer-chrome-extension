@@ -10,7 +10,18 @@ import {
 
 // ∼ and ˜ are how LaTeX often prints the ~ of a URL.
 const URL_CHARS = "[A-Za-z0-9\\-._~:/?#@!$&'()*+,;=%\\u223c\\u02dc]";
-const PRINTED_URL = new RegExp(`(?:https?://|www\\.)${URL_CHARS}+`, "gi");
+// Sites that papers often name without the https://.
+const SITES =
+  "(?:github|gitlab)\\.com/|huggingface\\.co/|[a-z0-9-]+\\.github\\.io";
+const PRINTED_URL = new RegExp(
+  `(?:https?://|www\\.)${URL_CHARS}+|(?<![\\w.@/-])(?:${SITES})${URL_CHARS}*`,
+  "gi"
+);
+// What a bibliography prints for a paper: "arXiv:2310.08465", "abs/2310.08465"
+// of CoRR, "doi:10.1109/…". A number can be broken at the end of a line.
+const ARXIV_ID =
+  /(?:arXiv\s*:\s*|(?<=[\s,(])abs\/)(?:(\d\d(?:0[1-9]|1[0-2]))\.\s?(\d(?:\n?\d){3,4})(?!\d)|([a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?!\d))/gi;
+const DOI = /(?<![\w/.])10\.\d{4,9}\/[^\s,;"<>]+/g;
 // In a translation, a bare domain counts only if the page has a link to it.
 const TRANSLATED_URL = new RegExp(
   `(?:https?://|(?:[a-z0-9-]+\\.)+[a-z]{2,})${URL_CHARS}*`,
@@ -119,6 +130,13 @@ export function printedLinks(items, viewport, measure = (s) => s.length) {
   const lines = textLines(items);
   lines.forEach((first, index) => {
     for (const match of first.text.matchAll(PRINTED_URL)) {
+      // "video-" on the line before is a part of the name of the site.
+      if (
+        !/^(?:https?:|www\.)/i.test(match[0]) &&
+        !first.text.slice(0, match.index).trim() &&
+        /[-/.]\s*$/.test(lines[index - 1]?.text ?? "")
+      )
+        continue;
       const pieces = [{ line: first, start: match.index, text: match[0] }];
       for (let i = index; i < lines.length - 1; i++) {
         const { line, start, text } = pieces.at(-1);
@@ -142,27 +160,82 @@ export function printedLinks(items, viewport, measure = (s) => s.length) {
   return links;
 }
 
-// The PDF's own links win; printed URLs fill in where it has none.
+// The page of an arXiv number, or null for one that cannot exist: numbers have
+// five digits since 2015.
+function arxivPage(month, number, old) {
+  if (old) return `https://arxiv.org/abs/${old}`;
+  const digits = number.replace(/\D/g, "");
+  if (digits.length !== (Number(month) >= 1501 ? 5 : 4)) return null;
+  return `https://arxiv.org/abs/${month}.${digits}`;
+}
+
+// Links for the papers that are named by a number.
+export function paperLinks(items, viewport, measure = (s) => s.length) {
+  const lines = textLines(items);
+  const starts = [];
+  let text = "";
+  for (const line of lines) {
+    starts.push(text.length);
+    text += line.text + "\n";
+  }
+  const links = [];
+  const add = (url, from, to) => {
+    const boxes = [];
+    for (
+      let i = starts.findLastIndex((start) => start <= from);
+      i < lines.length && starts[i] < to;
+      i++
+    ) {
+      const a = Math.max(0, from - starts[i]),
+        b = Math.min(lines[i].text.length, to - starts[i]);
+      if (lines[i].text.slice(a, b).trim())
+        boxes.push(segmentBox(lines[i], a, b, viewport, measure));
+    }
+    links.push({ url, boxes, marked: true });
+  };
+  for (const match of text.matchAll(ARXIV_ID)) {
+    const url = arxivPage(match[1], match[2] || "", match[3]);
+    if (url) add(url, match.index, match.index + match[0].length);
+  }
+  for (const match of text.matchAll(DOI)) {
+    const doi = trimUrl(match[0]);
+    const end = match.index + match[0].length;
+    if (match[0].endsWith(".") && /^ \w/.test(text.slice(end))) continue;
+    // At the end of a line it may go on in the next one, and half a DOI leads
+    // nowhere. Only a new entry shows that it does not.
+    if (
+      text[end] === "\n" &&
+      !/^\s*(?:\[?\d{1,4}[\].]|$)/.test(text.slice(end + 1))
+    )
+      continue;
+    add(`https://doi.org/${doi}`, match.index, match.index + doi.length);
+  }
+  return links;
+}
+
+// The PDF's own links win; what is printed fills in where it has none.
 export function pageLinks(annotations, items, viewport, measure) {
-  const own = annotationLinks(annotations, viewport);
-  const ownBoxes = own.flatMap((link) => link.boxes);
+  const links = annotationLinks(annotations, viewport);
   const covered = (box) => {
     const x = box.left + box.width / 2,
       y = box.top + box.height / 2;
-    return ownBoxes.some(
-      (o) =>
-        x >= o.left &&
-        x <= o.left + o.width &&
-        y >= o.top &&
-        y <= o.top + o.height
+    return links.some((link) =>
+      link.boxes.some(
+        (o) =>
+          x >= o.left &&
+          x <= o.left + o.width &&
+          y >= o.top &&
+          y <= o.top + o.height
+      )
     );
   };
-  return [
-    ...own,
-    ...printedLinks(items, viewport, measure).filter(
-      (link) => !link.boxes.some(covered)
-    ),
-  ];
+  for (const printed of [printedLinks, paperLinks])
+    links.push(
+      ...printed(items, viewport, measure).filter(
+        (link) => !link.boxes.some(covered)
+      )
+    );
+  return links;
 }
 
 const comparable = (url) =>
@@ -222,10 +295,12 @@ function overBoxes(document, target, boxes) {
 export function createLinkLayer(document, links = []) {
   const layer = document.createElement("div");
   layer.className = "link-layer";
-  for (const link of links)
-    layer.append(
-      overBoxes(document, createLink(document, link.url), link.boxes)
-    );
+  for (const link of links) {
+    const a = overBoxes(document, createLink(document, link.url), link.boxes);
+    // A number does not look like a link by itself.
+    if (link.marked) a.className = "paper-number";
+    layer.append(a);
+  }
   return layer;
 }
 
@@ -242,11 +317,29 @@ export function createCitation(document, { group, index, text, boxes }, open) {
     a.setAttribute("aria-label", label ? `引用文献 [${label}]` : "引用文献");
     overBoxes(document, a, boxes);
   }
-  a.onclick = () => open(group, index, a);
+  return pressable(a, () => open(group, index, a));
+}
+
+function pressable(a, run) {
+  a.onclick = run;
   a.onkeydown = (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    open(group, index, a);
+    run();
   };
   return a;
+}
+
+// "Fig. 3" or "Sec. 4.2", which leads to the place: open(place, element).
+export function createPlaceLink(document, { place, text, name }, open) {
+  const a = document.createElement("a");
+  a.className = "citation-mark";
+  a.tabIndex = 0;
+  a.setAttribute("role", "button");
+  if (text) a.textContent = text;
+  else {
+    a.setAttribute("aria-label", name);
+    overBoxes(document, a, place.boxes);
+  }
+  return pressable(a, () => open(place, a));
 }

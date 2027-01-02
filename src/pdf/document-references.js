@@ -1,6 +1,8 @@
-// Reads the text and the destinations of a whole PDF once, for its bibliography.
+// Reads the text and the destinations of a whole PDF once, for what its text
+// refers to: the bibliography, figures, sections.
 import { textLines } from "./text-lines.js";
 import { createReferences, destinationTarget } from "./reference-list.js";
+import { findCaptions } from "./places.js";
 
 const MAX_PAGES = 500; // books: reading all the text would hold up the viewer
 const BATCH = 8; // leaves the worker free for the pages on the screen
@@ -27,6 +29,7 @@ export async function loadDocumentReferences(pdf) {
   const destinations = (await pdf.getDestinations()) || {};
   const pageOf = (ref) =>
     typeof ref === "number" ? ref : pageOfRef.get(`${ref?.num} ${ref?.gen}`);
+  // Where a link inside the PDF leads: { page, x, y }, or null.
   const targetOf = (dest) =>
     destinationTarget(
       typeof dest === "string" ? destinations[dest] : dest,
@@ -37,10 +40,11 @@ export async function loadDocumentReferences(pdf) {
     .map(targetOf)
     .filter(Boolean);
   const references = createReferences(lines, cited);
-  if (!references.lists.length) return null;
   return {
     references,
     lines,
+    captions: findCaptions(lines),
+    targetOf,
     // The entry that the destination of a link inside the PDF means, or null.
     entryOf(dest) {
       const target = targetOf(dest);
