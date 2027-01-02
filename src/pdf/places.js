@@ -136,16 +136,21 @@ function captionAt(target, kind, label, captions) {
   return best?.caption ?? null;
 }
 
-// A destination at the end of a page or column can belong to what starts on the
-// next one. Returns where the heading with the number is.
-function headingAt(target, kind, label, pages) {
+// What starts with the number of a section or a theorem.
+function startsWith(kind, label) {
   const number = label.replace(/\./g, "\\.");
-  const heading = new RegExp(
+  return new RegExp(
     kind === "section"
-      ? `^\\s*(?:Appendix\\s+)?${number}[.:]?(?:\\s|$)`
+      ? `^\\s*(?:Appendix\\s+)?${number}[.:]?(?=\\s|$)`
       : `^\\s*(?:${NAMES.theorem})\\s*${number}(?![\\d.]\\d)`,
     "i"
   );
+}
+
+// A destination at the end of a page or column can belong to what starts on the
+// next one. Returns where the heading with the number is.
+function headingAt(target, kind, label, pages) {
+  const heading = startsWith(kind, label);
   for (const page of [target.page, target.page + 1]) {
     const found = (pages[page] || []).filter((line) => heading.test(line.text));
     const at = found.map(startOf);
@@ -292,6 +297,93 @@ export function pagePlaces({
     if (caption) places.push({ ...mention, target: null, caption });
   }
   return places;
+}
+
+const mainPart = (line) =>
+  line.parts.reduce((a, b) => (b.item.str.length > a.item.str.length ? b : a))
+    .item;
+
+// "3.2.1 Mask strategy. In order to …": how far the heading goes in a line that
+// the text begins in, or 0.
+function runInHeading(line) {
+  if (first(line).fontName === mainPart(line).fontName) return 0;
+  return (
+    /^\s*\S+\s+[^.]{2,80}\.(?=\s+\S.{15})/.exec(line.text)?.[0].length ?? 0
+  );
+}
+
+// A heading with the title that is printed apart from its number or goes on in
+// the next line, in the same font.
+function wholeHeading(heading, lines) {
+  const found = [heading];
+  for (const line of lines) {
+    const last = found.at(-1);
+    const from = startOf(last),
+      at = startOf(line);
+    if (line === last || Math.abs(at.height - from.height) > 0.5) continue;
+    const down = (from.y - at.y) / from.height;
+    const beside =
+      Math.abs(down) < 0.3 &&
+      at.x >= endOf(last) &&
+      at.x - endOf(last) < from.height * 4;
+    const below =
+      mainPart(line).fontName === mainPart(heading).fontName &&
+      down > 0.5 &&
+      down < 1.6 &&
+      at.x >= from.x - from.height &&
+      at.x < endOf(last);
+    if (beside || below) found.push(line);
+  }
+  return found;
+}
+
+// What to mark after a jump to a place without a caption: the heading of a
+// section, the name of a theorem, the number of an equation. As
+// [{ page, line, from, to }], empty when it is not found.
+export function placeMark({ kind, label, target }, pages) {
+  const { page, x, y } = target;
+  const lines = (pages[page] || []).filter(isHorizontal);
+  const whole = (line) => ({ page, line, from: 0, to: line.text.length });
+  const nearest = (found) =>
+    found
+      .map((line) => ({ line, at: startOf(line) }))
+      .filter(
+        ({ at }) =>
+          at.y < y + 8 &&
+          at.y > y - 140 &&
+          (x === null || Math.abs(at.x - x) < 330)
+      )
+      .sort((a, b) => Math.abs(a.at.y - y) - Math.abs(b.at.y - y))[0]?.line;
+  if (kind === "equation") {
+    const number = `(${label})`;
+    const line = nearest(
+      lines.filter((l) => l.text.trimEnd().endsWith(number))
+    );
+    if (!label || !line) return [];
+    const from = line.text.lastIndexOf(number);
+    return [{ page, line, from, to: from + number.length }];
+  }
+  if (label && (kind === "section" || kind === "theorem")) {
+    const start = startsWith(kind, label);
+    const line = nearest(lines.filter((l) => start.test(l.text)));
+    if (line && kind === "theorem")
+      return [{ page, line, from: 0, to: start.exec(line.text)[0].length }];
+    const runIn = line && runInHeading(line);
+    if (runIn) return [{ page, line, from: 0, to: runIn }];
+    if (line) return wholeHeading(line, lines).map(whole);
+  }
+  if (kind === "theorem") return [];
+  // Without a number: the first line under the place, in its column.
+  const [first] = lines
+    .map((line) => ({ line, at: startOf(line) }))
+    .filter(
+      ({ at }) =>
+        at.y < y - at.height * 0.8 &&
+        at.y > y - 60 &&
+        (x === null || (at.x > x - 15 && at.x < x + 80))
+    )
+    .sort((a, b) => b.at.y - a.at.y);
+  return first ? [whole(first.line)] : [];
 }
 
 // Splits translated text at the places that its page refers to:

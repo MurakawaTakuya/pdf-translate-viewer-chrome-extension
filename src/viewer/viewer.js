@@ -35,7 +35,7 @@ import {
 } from "./links.js";
 import { loadDocumentReferences } from "../pdf/document-references.js";
 import { citationGroups, citedText } from "../pdf/citation-marks.js";
-import { pagePlaces, placedText } from "../pdf/places.js";
+import { pagePlaces, placedText, placeMark } from "../pdf/places.js";
 import { placeRegion } from "../pdf/place-region.js";
 import { drawingGeometry } from "../pdf/figure-regions.js";
 import { segmentBox } from "../pdf/text-lines.js";
@@ -1143,54 +1143,74 @@ async function drawPlace(place) {
   };
 }
 
-// 図や節のところへ動かして、説明文か見出しの行にしばらく色を付ける
+// 図や節のところへ動かして、説明文の全体か見出しに、しばらく色を付ける
 async function goToPlace(place) {
-  const { page, x, y } = place.target ?? place.caption;
-  const index = place.caption?.page ?? page;
   const { lines } = await documentReferences();
-  const line =
-    place.caption?.line ??
-    lines[index]
-      .filter(({ parts: [{ item }] }) => {
-        const [, , , , left, base] = item.transform;
-        return (
-          base < y + 4 && base > y - 60 && Math.abs(left - (x ?? left)) < 330
-        );
-      })
-      .sort(
-        (a, b) => b.parts[0].item.transform[5] - a.parts[0].item.transform[5]
-      )[0];
-  if (line) jumpToLines([{ page: index, line }], "元の位置");
-  else if (state.rows[index]) {
-    returnButton.remember();
-    goToPage(index + 1);
-    returnButton.show("元の位置");
+  const inPopup = IN_POPUP.includes(place.kind);
+  // 図は、説明文だけでなく全体が見えるところへ動かす
+  const drawn = inPopup ? await drawPlace(place).catch(() => null) : null;
+  const page = place.caption?.page ?? place.target.page;
+  const r = state.rows[page];
+  if (!r) return; // まだ読み込んでいないページ
+  const boxOf = ({ line, from, to }) =>
+    segmentBox(line, from, to, r.vp, measureText);
+  const { caption } = place;
+  const marks = drawn?.region?.caption
+    ? [drawn.region.caption]
+    : caption
+      ? [boxOf({ ...caption, from: 0, to: caption.line.text.length })]
+      : placeMark(place, lines).map(boxOf);
+  let show = drawn?.region ?? marks[0];
+  if (!show) {
+    const { x, y } = place.target;
+    const [left, top] = r.vp.convertToViewportPoint(x ?? 0, y);
+    show = { left, top, width: 1, height: 1 };
   }
+  jumpTo(
+    { page, show, marks: marks.map((box) => ({ page, box })) },
+    "元の位置"
+  );
 }
 
 // 参考文献の一覧の、その文献のところへ動かして、しばらく色を付ける
 function goToReference(entry) {
-  jumpToLines(entry.lines);
-}
-function jumpToLines(lines, from) {
   const marks = [];
-  for (const { page, line } of lines) {
+  for (const { page, line } of entry.lines) {
     const r = state.rows[page];
     if (!r) return; // まだ読み込んでいないページ
     const box = segmentBox(line, 0, line.text.length, r.vp, measureText);
-    for (const side of [r.left, r.right]) {
-      const mark = document.createElement("div");
-      mark.className = "reference-flash";
-      for (const name of ["left", "top", "width", "height"])
-        mark.style[name] = box[name] + "px";
-      side.append(mark);
-      marks.push(mark);
-    }
+    marks.push({ page, box });
   }
+  jumpTo({ page: marks[0].page, show: marks[0].box, marks });
+}
+
+// 紙面の show の範囲が見えるところまで動かし、marks に色を付ける
+function jumpTo({ page, show, marks }, from) {
+  const overlay = (side, box, className) => {
+    const el = document.createElement("div");
+    el.className = className;
+    for (const name of ["left", "top", "width", "height"])
+      el.style[name] = box[name] + "px";
+    side.append(el);
+    return el;
+  };
+  const flashes = marks.flatMap(({ page, box }) =>
+    [state.rows[page].left, state.rows[page].right].map((side) =>
+      overlay(side, box, "reference-flash")
+    )
+  );
+  const r = state.rows[page];
+  const side = viewSel.value === "ja" ? r.right : r.left;
+  const place = overlay(side, show, "jump-target");
   returnButton.remember();
-  marks[viewSel.value === "ja" ? 1 : 0].scrollIntoView({ block: "center" });
+  place.scrollIntoView({ block: "center" });
+  // 画面より高い図は、上の端から見せる
+  const top = $("header").getBoundingClientRect().bottom + 8;
+  const over = place.getBoundingClientRect().top - top;
+  if (over < 0) window.scrollBy(0, over);
+  place.remove();
   returnButton.show(from);
-  setTimeout(() => marks.forEach((mark) => mark.remove()), 2500);
+  setTimeout(() => flashes.forEach((el) => el.remove()), 2500);
 }
 
 // 左に原文を描画し、右にはその複製を置く（翻訳したブロックだけ上から差し替える）

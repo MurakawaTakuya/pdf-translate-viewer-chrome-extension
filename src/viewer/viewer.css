@@ -1111,7 +1111,11 @@ body[data-selecting] .link-layer span {
   border-bottom: 1.5px solid rgba(26, 115, 232, 0.6);
   border-radius: 0;
 }
-/* 「参考文献を見る」で動かした先の文献 */
+.jump-target {
+  position: absolute;
+  pointer-events: none;
+}
+/* 動かした先の文献・図の説明文・節の見出し */
 .reference-flash {
   position: absolute;
   z-index: 3;

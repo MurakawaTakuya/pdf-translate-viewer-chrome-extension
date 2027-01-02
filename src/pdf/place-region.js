@@ -143,7 +143,8 @@ function textArea(pages, page, viewport) {
   return { x0: width * 0.1, x1: width * 0.9, column: width * 0.8 };
 }
 
-// { left, top, width, height } in the coordinates of the viewport, or null.
+// { left, top, width, height } in the coordinates of the viewport, or null. Of
+// a figure or table also caption, the same for all lines of its caption.
 // page is the one that the place is on, and geometry the drawings on it.
 export function placeRegion(place, { pages, page, viewport, geometry }) {
   const rows = rowsOf(pages[page], viewport);
@@ -267,14 +268,23 @@ export function placeRegion(place, { pages, page, viewport, geometry }) {
     // Wide tables and figures stick out of their column.
     const show = (top, bottom, things) => {
       const wide = things.filter((t) => !t.line && t.x0 >= from && t.x1 <= to);
-      return region(
-        {
-          x0: Math.min(span.x0, ...wide.map((t) => t.x0 - pad)),
-          x1: Math.max(span.x1, ...wide.map((t) => t.x1 + pad)),
+      const left = Math.min(...caption.lines.map((r) => r.x0));
+      return {
+        ...region(
+          {
+            x0: Math.min(span.x0, ...wide.map((t) => t.x0 - pad)),
+            x1: Math.max(span.x1, ...wide.map((t) => t.x1 + pad)),
+          },
+          top,
+          bottom
+        ),
+        caption: {
+          left,
+          top: caption.top,
+          width: caption.x1 - left,
+          height: caption.bottom - caption.top,
         },
-        top,
-        bottom
-      );
+      };
     };
 
     if (place.kind === "algorithm") {
