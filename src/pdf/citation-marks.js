@@ -3,6 +3,8 @@
 import { boundingBox, segmentBox } from "./text-lines.js";
 
 const NUMBERS = /\[\s*\d{1,4}(?:\s*[,;–—-]\s*\d{1,4})*\s*\]/g;
+// A translation may separate them as its language does: "[8、29、35]".
+const TRANSLATED_NUMBERS = /\[\s*\d{1,4}(?:\s*[,;、，；–—-]\s*\d{1,4})*\s*\]/g;
 const MAX_RANGE = 50;
 
 // "[3, 5–7]" -> [{ label: "3", start, end }, …], with the numbers inside a
@@ -169,7 +171,7 @@ export function citedText(text, groups = []) {
     for (const entry of group.entries)
       if (entry.label) numbered.set(entry.label, entry);
   if (numbered.size)
-    for (const match of text.matchAll(NUMBERS)) {
+    for (const match of text.matchAll(TRANSLATED_NUMBERS)) {
       const numbers = numbersIn(match[0]);
       const entries = numbers?.map((n) => numbered.get(n.label));
       if (!entries?.length || entries.includes(undefined)) continue;

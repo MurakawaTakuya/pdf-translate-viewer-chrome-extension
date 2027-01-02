@@ -253,6 +253,13 @@ test("a translation opens the numbers that its page cites", () => {
     ["8", "29", "30", "31"]
   );
   assert.deepEqual(citedText("[8]", []), [{ text: "[8]" }]);
+  // The browser's translator may turn the commas into Japanese ones.
+  const japanese = citedText("編集方法[8、29、31]は、[0、1]", groups);
+  assert.deepEqual(
+    japanese.map((p) => p.text),
+    ["編集方法[", "8", "、", "29", "、", "31", "]は、[0、1]"]
+  );
+  assert.equal(japanese[1].group.entries.length, 3); // one popup for all three
 });
 
 test("a paper and its supplement keep their own bibliographies", () => {
