@@ -64,6 +64,15 @@ export function createPopup({ document, window }) {
       "px";
   }
 
+  // From now on the popup stays where it is on the screen.
+  function fix(el) {
+    const { left, top } = el.getBoundingClientRect();
+    el.style.position = "fixed";
+    el.style.left = left + "px";
+    el.style.top = top + "px";
+    el.style.bottom = "";
+  }
+
   // The title bar moves the popup. Where the reader puts it, it stays on the
   // screen while the page scrolls.
   function makeMovable(moved, toolbar) {
@@ -84,8 +93,7 @@ export function createPopup({ document, window }) {
         if (Math.hypot(x - grip.x, y - grip.y) < SLIP) return;
         grip.moving = true;
         classList.add("moving");
-        style.position = "fixed";
-        style.bottom = "";
+        fix(moved);
       }
       const { clientWidth, clientHeight } = document.documentElement;
       const clamp = (value, from, to) => Math.max(from, Math.min(value, to));
@@ -109,6 +117,10 @@ export function createPopup({ document, window }) {
     },
     contains: (node) => !!box?.contains(node),
     focus: () => box?.focus({ preventScroll: true }),
+    // Before the page under it is laid out anew.
+    stay() {
+      if (box) fix(box);
+    },
     close,
     // rect: where the text is on the screen; top: the lower edge of the
     // toolbar; from: what gets the focus back. Returns the box, and a function
@@ -130,6 +142,8 @@ export function createPopup({ document, window }) {
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-label", label);
       box.onkeydown = (event) => {
+        // Cmd and + is for the page, also while the popup has the focus.
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
         const run =
           event.key === "Escape"
             ? () => close({ focus: true })

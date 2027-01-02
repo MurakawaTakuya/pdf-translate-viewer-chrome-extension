@@ -252,8 +252,10 @@ test("another link takes over from a popup under the mouse, but not from a press
   f.wait();
   assert.equal(f.shell.from, b);
   assert.equal(f.hover.owns(b), true);
+  assert.equal(f.hover.isPassing, true);
   f.hover.press("図2", b); // keeps what is open, without opening it again
   assert.equal(f.opened.length, 2);
+  assert.equal(f.hover.isPassing, false);
   assert.ok(f.shell.contains(f.document.activeElement));
   f.hover.leave();
   f.wait();
@@ -316,4 +318,23 @@ test("the title bar moves the popup, and it stays on the screen there", () => {
   assert.deepEqual(at(), ["fixed", "-280px", "60px"]);
   drag(on("header"), 5000, 5000);
   assert.deepEqual(at(), ["fixed", "1380px", "960px"]);
+});
+
+test("a popup can stay at its place on the screen, and Cmd keys are left to the page", () => {
+  const { document, window } = fakeWindow();
+  const shell = createPopup({ document, window });
+  const rect = { left: 300, right: 350, top: 200, bottom: 212 };
+  let pressed = 0;
+  const keys = { "+": () => pressed++ };
+  shell.stay(); // nothing is open
+  const { box } = shell.open({ rect, top: 60, label: "図3", keys });
+  box.getBoundingClientRect = () => ({ left: 276, top: 218 });
+  shell.stay();
+  const { position, left, top } = box.style;
+  assert.deepEqual([position, left, top], ["fixed", "276px", "218px"]);
+  const key = { key: "+", preventDefault() {}, stopPropagation() {} };
+  box.onkeydown({ ...key, metaKey: true });
+  assert.equal(pressed, 0);
+  box.onkeydown(key);
+  assert.equal(pressed, 1);
 });

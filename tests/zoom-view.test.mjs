@@ -34,7 +34,18 @@ async function fixture(t) {
     largest: 4,
     draw: async (scale) => {
       drawn.push(scale);
-      return { style: {}, replaceWith: (next) => view.append(next) };
+      // In the middle of the view while it is smaller, as margin: auto does.
+      const canvas = {
+        style: {},
+        replaceWith: (next) => view.append(next),
+        get offsetLeft() {
+          return Math.max(0, (400 - parseFloat(this.style.width)) / 2);
+        },
+        get offsetTop() {
+          return Math.max(0, (300 - parseFloat(this.style.height)) / 2);
+        },
+      };
+      return canvas;
     },
     isOpen: () => open,
   });
@@ -80,11 +91,15 @@ test("a pinch zooms the picture around the mouse, and not the page behind it", a
   assert.deepEqual(f.at(), [300, 550]);
 });
 
-test("zooming ends at the whole figure and at the largest scale", async (t) => {
+test("zooming ends at the whole page and at the largest scale", async (t) => {
   const f = await fixture(t);
   f.wheel(-5000);
   assert.equal(f.view.children[0].style.width, "2400px");
+  // A figure that is cut off can be seen with all that is around it.
   f.wheel(5000);
+  assert.equal(f.view.children[0].style.height, "300px");
+  assert.equal(f.view.children[0].style.width, "225px");
+  f.zoom.keys[0]();
   assert.equal(f.view.children[0].style.width, "600px");
   assert.deepEqual(f.at(), [100, 200]); // as it was in the beginning
 });

@@ -45,6 +45,10 @@ export function createHover({ shell, open, setTimeout, clearTimeout }) {
         shell.focus();
       } else show(value, target, false);
     },
+    // Whether the open popup is one that only the mouse keeps open.
+    get isPassing() {
+      return mine() && !kept;
+    },
     // Whether a press on the element is about the open popup.
     owns: (element) => mine() && link.contains(element),
   };

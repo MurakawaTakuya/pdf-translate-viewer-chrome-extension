@@ -338,7 +338,9 @@ function applyZoom(anchor = null, { deferRender = false } = {}) {
     pagesEl.classList.remove("zoom-preview");
     gesture.resolve();
   }
-  popup.close(); // 引用番号の位置が変わる
+  // 紙面の番号の位置が変わる。クリックで出したものは、画面の同じ場所に残す
+  if (placeHover.isPassing) popup.close();
+  else popup.stay();
   const ratio = anchor
     ? null
     : scrollY / Math.max(1, document.documentElement.scrollHeight);
@@ -1209,7 +1211,7 @@ function jumpTo({ page, show, marks }, from) {
   if (over < 0) window.scrollBy(0, over);
   place.remove();
   returnButton.show(from);
-  setTimeout(() => flashes.forEach((el) => el.remove()), 2500);
+  setTimeout(() => flashes.forEach((el) => el.remove()), 1250);
 }
 
 // 左に原文を描画し、右にはその複製を置く（翻訳したブロックだけ上から差し替える）
@@ -3441,7 +3443,11 @@ for (const type of ["pointerup", "pointercancel", "dragend"])
 window.addEventListener("pointerdown", (e) => {
   if (!e.target?.closest?.(".link-layer"))
     document.body.dataset.selecting = "on";
-  if (!popup.contains(e.target) && !placeHover.owns(e.target)) popup.close();
+  const keepsPopup =
+    popup.contains(e.target) ||
+    placeHover.owns(e.target) ||
+    e.target?.closest?.(".zoom-controls");
+  if (!keepsPopup) popup.close();
   if (!$("#downloadMenu").hidden && !e.target?.closest?.(".download-control"))
     closeDownloadMenu();
   if (!e.target?.closest?.(".engine-control")) {
