@@ -45,9 +45,12 @@ export function createPopup({ document, window }) {
     const below = clientHeight - rect.bottom,
       above = rect.top - top;
     const under = below >= 320 || below >= above;
-    if (under) box.style.top = window.scrollY + rect.bottom + 6 + "px";
+    // Between two pixels the text and the picture would be blurred.
+    if (under)
+      box.style.top = window.scrollY + Math.round(rect.bottom) + 6 + "px";
     else
-      box.style.bottom = clientHeight - (window.scrollY + rect.top) + 6 + "px";
+      box.style.bottom =
+        clientHeight - (window.scrollY + Math.round(rect.top)) + 6 + "px";
   }
   function setWidth(rect, wanted) {
     const { clientWidth } = document.documentElement;
@@ -55,7 +58,9 @@ export function createPopup({ document, window }) {
     box.style.width = width + "px";
     box.style.left =
       window.scrollX +
-      Math.max(MARGIN, Math.min(rect.left - 24, clientWidth - width - MARGIN)) +
+      Math.round(
+        Math.max(MARGIN, Math.min(rect.left - 24, clientWidth - width - MARGIN))
+      ) +
       "px";
   }
 
@@ -141,8 +146,8 @@ export function createPopup({ document, window }) {
       if (focus) box.focus({ preventScroll: true });
       const { style } = box;
       const moveTo = (to) => {
-        style.left = window.scrollX + to.left + "px";
-        style.top = window.scrollY + to.top + "px";
+        style.left = window.scrollX + Math.round(to.left) + "px";
+        style.top = window.scrollY + Math.round(to.top) + "px";
         style.bottom = "";
         style.width = to.width + "px";
       };

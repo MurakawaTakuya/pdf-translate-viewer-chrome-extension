@@ -1,5 +1,6 @@
 // The popup of "Fig. 3" in the text: the figure, without leaving the line.
 import { MARGIN, popupElements } from "./popup.js";
+import { createZoomView } from "./zoom-view.js";
 
 const NAMES = {
   figure: ["図", "この図へ移動"],
@@ -11,6 +12,7 @@ const TITLE = 47; // the height of the bar above the picture
 const BORDER = 2; // of both sides
 const NARROWEST = 340; // for the title and the buttons
 const LARGEST = 1.7; // times the size of the page on paper
+const LARGEST_ZOOM = 4;
 const READABLE = 1.15;
 const SLOW = 400; // ms after which the popup says that it is loading
 
@@ -61,10 +63,10 @@ export function fitPicture({ region, size }, rect, window) {
   return { side, scale, left, top, width };
 }
 
-// draw(place) finds the picture: { page, region, size, render }. region is in
-// the coordinates of the page, size is how much they are larger than on paper,
-// and render(scale) draws the whole page.
-export function createPlacePopup({ document, window, shell, draw, goToPlace }) {
+// draw(place) finds the picture: { page, region, size, whole, render }. region
+// is in the coordinates of the page, whole is the size of the page in them, size
+// is how much they are larger than on paper, and render(scale) draws the page.
+export function createPlacePopup({ document, shell, draw, goToPlace }) {
   const { element, button } = popupElements(document);
 
   function header(place, page) {
@@ -83,7 +85,7 @@ export function createPlacePopup({ document, window, shell, draw, goToPlace }) {
           goToPlace(place);
         }
       ),
-      button("", "×", "閉じる", () => shell.close({ focus: true }))
+      button("icon-close", "", "閉じる", () => shell.close({ focus: true }))
     );
     head.append(title, controls);
     return head;
@@ -97,7 +99,7 @@ export function createPlacePopup({ document, window, shell, draw, goToPlace }) {
     return body;
   }
 
-  async function show(place, { box, moveTo }, { rect, top = 0 }) {
+  async function show(place, { box, moveTo }, { rect, top = 0 }, keys) {
     const fill = (page, body) => box.replaceChildren(header(place, page), body);
     // Mostly the picture is there at once, and then only that is seen.
     box.style.visibility = "hidden";
@@ -114,21 +116,23 @@ export function createPlacePopup({ document, window, shell, draw, goToPlace }) {
         width: clientWidth,
         height: clientHeight - top,
       });
-      const canvas = await found.render(at.scale, window.devicePixelRatio || 1);
-      if (!box.isConnected) return;
       const view = element("div", "place-view");
       view.tabIndex = 0;
       view.setAttribute("aria-label", `${placeName(place)}とそのまわり`);
       view.style.height = Math.round(region.height * at.scale) + "px";
-      view.append(canvas);
+      const zoom = createZoomView({
+        view,
+        size: found.whole,
+        region,
+        start: at.scale,
+        largest: Math.max(at.scale, LARGEST_ZOOM / found.size),
+        draw: found.render,
+        isOpen: () => box.isConnected,
+      });
+      Object.assign(keys, zoom.keys);
       fill(found.page, view);
       moveTo(at);
-      // The rest of the page is there to scroll to.
-      const spare = at.width - BORDER - region.width * at.scale;
-      view.scrollTo(
-        region.left * at.scale - Math.max(0, spare) / 2,
-        region.top * at.scale
-      );
+      await zoom.show();
     } catch (error) {
       console.error("飛び先を表示できませんでした", error);
       fill(undefined, note("ここには表示できませんでした。"));
@@ -141,8 +145,10 @@ export function createPlacePopup({ document, window, shell, draw, goToPlace }) {
   return {
     // Returns the box at once; done tells when the picture is there.
     open(place, at) {
-      const opened = shell.open({ ...at, label: placeName(place), width: 480 });
-      return { box: opened.box, done: show(place, opened, at) };
+      const keys = {};
+      const label = placeName(place);
+      const opened = shell.open({ ...at, label, width: 480, keys });
+      return { box: opened.box, done: show(place, opened, at, keys) };
     },
   };
 }

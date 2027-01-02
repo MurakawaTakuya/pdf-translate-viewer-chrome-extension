@@ -46,11 +46,12 @@ export function createReturnButton({ document, window, rows, boxOf }) {
       bar.className = "return-bar";
       const back = document.createElement("button");
       back.type = "button";
-      back.textContent = `↩ ${name}に戻る（${place.row.index}ページ）`;
+      back.className = "icon-back";
+      back.textContent = `${name}に戻る（${place.row.index}ページ）`;
       back.onclick = goBack;
       const close = document.createElement("button");
       close.type = "button";
-      close.textContent = "×";
+      close.className = "icon-close";
       close.title = "このボタンを閉じる";
       close.setAttribute("aria-label", close.title);
       close.onclick = hide;

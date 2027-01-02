@@ -125,7 +125,6 @@ let autoTranslatePending = true;
 const popup = createPopup({ document, window });
 const placePopup = createPlacePopup({
   document,
-  window,
   shell: popup,
   draw: (place) => drawPlace(place),
   goToPlace: (place) => goToPlace(place),
@@ -1125,14 +1124,14 @@ async function drawPlace(place) {
     page: index,
     region,
     size: viewport.scale,
-    async render(scale, pixelRatio) {
+    whole: { width: viewport.width, height: viewport.height },
+    async render(scale) {
+      // 本文のページと同じだけ、画面より細かく描く
       const pixels = Math.min(
-        scale * pixelRatio,
+        scale * (window.devicePixelRatio || 1) * RENDER_QUALITY,
         Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height))
       );
       const canvas = makeCanvas(viewport, pixels);
-      canvas.style.width = viewport.width * scale + "px";
-      canvas.style.height = viewport.height * scale + "px";
       await page.render({
         canvasContext: canvas.getContext("2d"),
         viewport,

@@ -1,0 +1,99 @@
+// A picture in a box that can be scrolled and zoomed by itself: a pinch, or Ctrl
+// and the wheel, over it; + - 0; a double click for the part under the mouse.
+
+const STEP = 1.25;
+const CLOSER = 2; // by a double click
+const PINCH = 0.007; // of the scale for one unit of the wheel, as for the page
+const SETTLE = 140; // ms without a change before it is drawn again
+
+// view is the box. size is the picture at scale 1, draw(scale) resolves to its
+// canvas. start is the smallest scale, at which the region fits in the view.
+export function createZoomView({
+  view,
+  size,
+  region,
+  start,
+  largest,
+  draw,
+  isOpen,
+}) {
+  let scale = start,
+    canvas = null,
+    timer = 0,
+    version = 0;
+
+  function fit(el) {
+    el.style.width = size.width * scale + "px";
+    el.style.height = size.height * scale + "px";
+  }
+
+  async function redraw() {
+    const own = ++version;
+    const next = await draw(scale);
+    // Zoomed on, or closed, in the meantime.
+    if (own !== version || !isOpen()) return;
+    fit(next);
+    if (canvas) {
+      const { scrollLeft, scrollTop } = view;
+      canvas.replaceWith(next);
+      canvas.width = canvas.height = 0; // gives the memory back at once
+      view.scrollTo(scrollLeft, scrollTop);
+    } else view.append(next);
+    canvas = next;
+  }
+
+  // x and y: what stays in its place, in the view.
+  function zoomTo(wanted, x = view.clientWidth / 2, y = view.clientHeight / 2) {
+    const next = Math.max(start, Math.min(largest, wanted));
+    if (!canvas || next === scale) return;
+    const left = (view.scrollLeft + x) / scale,
+      top = (view.scrollTop + y) / scale;
+    scale = next;
+    fit(canvas);
+    if (scale === start) showAll();
+    else view.scrollTo(left * scale - x, top * scale - y);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (isOpen()) redraw().catch((error) => console.error(error));
+    }, SETTLE);
+  }
+
+  function showAll() {
+    const spare = Math.max(0, view.clientWidth - region.width * scale);
+    view.scrollTo(region.left * scale - spare / 2, region.top * scale);
+  }
+
+  const inView = (event) => {
+    const { left, top } = view.getBoundingClientRect();
+    return [event.clientX - left, event.clientY - top];
+  };
+  view.addEventListener(
+    "wheel",
+    (event) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation(); // or the page behind it would zoom
+      const lines = event.deltaMode === 1 ? 16 : 1;
+      const change = Math.exp(-event.deltaY * lines * PINCH);
+      zoomTo(scale * change, ...inView(event));
+    },
+    { passive: false }
+  );
+  view.addEventListener("dblclick", (event) => {
+    event.preventDefault();
+    zoomTo(scale > start ? start : scale * CLOSER, ...inView(event));
+  });
+
+  return {
+    async show() {
+      await redraw();
+      showAll();
+    },
+    keys: {
+      "+": () => zoomTo(scale * STEP),
+      "=": () => zoomTo(scale * STEP),
+      "-": () => zoomTo(scale / STEP),
+      0: () => zoomTo(start),
+    },
+  };
+}
