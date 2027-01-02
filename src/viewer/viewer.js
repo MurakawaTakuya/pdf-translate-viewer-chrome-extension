@@ -3444,6 +3444,7 @@ $("#cite").onclick = () => {
   closeDownloadMenu();
   return citationDialog.open();
 };
+window.addEventListener("pointermove", (e) => placeHover.moved(e.target));
 // 文字をドラッグで選んでいる間は、紙面のリンクがマウスを受け取らないようにする。
 // 受け取ると、リンクの上を通ったときに選択範囲がページの終わりまで飛ぶ
 for (const type of ["pointerup", "pointercancel", "dragend"])

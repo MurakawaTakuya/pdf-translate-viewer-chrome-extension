@@ -321,6 +321,22 @@ test("the numbers of papers lead to their pages, also when broken over lines", (
     ]
   );
   assert.equal(links[2].boxes.length, 2);
+  const urls = (...texts) =>
+    paperLinks(
+      texts.map((text, i) => item(text, 50, 700 - 12 * i, eol)),
+      viewport
+    ).map((link) => link.url.replace("https://", ""));
+  assert.deepEqual(urls("doi: 10.1109/CVPR.2016.90. URL https://a.org"), [
+    "doi.org/10.1109/CVPR.2016.90",
+  ]);
+  assert.deepEqual(urls("doi:10.1145/3292500.3330701. 2, 5"), [
+    "doi.org/10.1145/3292500.3330701",
+  ]);
+  assert.deepEqual(urls("doi:10.1109/CVPR.2016. 90"), []); // broken by a space
+  // The next entry is no fifth digit.
+  assert.deepEqual(urls("[4] K. arXiv:1412.6980", "5. Smith"), [
+    "arxiv.org/abs/1412.6980",
+  ]);
   // A link that the PDF has at the same place wins.
   const own = {
     subtype: "Link",

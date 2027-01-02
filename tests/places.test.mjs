@@ -146,7 +146,7 @@ test("a translation is linked by kind and number", () => {
     { kind: "equation", label: "4" },
     { kind: "section", label: "3.2" },
     { kind: "section", label: "A" },
-    { kind: "theorem", label: "2.4" },
+    { kind: "theorem", label: "2.4", text: "Theorem 2.4" },
   ];
   const linked = (text, options) =>
     placedText(text, known, options)
@@ -170,6 +170,30 @@ test("a translation is linked by kind and number", () => {
   );
   assert.deepEqual(linked("図30、代表2、図3.1、表5、3.2倍"), []);
   assert.deepEqual(linked("図3. 全体像。図3は…", { caption: true }), ["図3"]);
+  // Words that only look like a reference.
+  const first = [
+    { kind: "section", label: "1" },
+    { kind: "section", label: "2" },
+    { kind: "equation", label: "1" },
+  ];
+  const marked = (text) =>
+    placedText(text, first)
+      .filter((p) => p.place)
+      .map((p) => p.text);
+  assert.deepEqual(
+    marked(
+      "第2段階では、第1に、第2著者が、第1四半期に、第2項の提案方式1、形式 1、公式1を"
+    ),
+    []
+  );
+  assert.deepEqual(marked("第2節、第 1 章、2節、数式1、上式(1)、式1"), [
+    "第2節",
+    "第 1 章",
+    "2節",
+    "数式1",
+    "上式(1)",
+    "式1",
+  ]);
   const text = "結果は図3のとおり";
   assert.equal(
     placedText(text, known)
@@ -295,4 +319,38 @@ test("a jump marks the heading, not the lines beside or above it", () => {
   assert.deepEqual(marked("section", "", 50, 706), [
     "3.1. Training with a long",
   ]);
+});
+
+test("a lemma and a theorem with the same number are told apart in a translation", () => {
+  const lemma = { kind: "theorem", label: "1", text: "Lemma 1" },
+    theorem = { kind: "theorem", label: "1", text: "Thm. 1" };
+  const places = (text) =>
+    placedText(text, [lemma, theorem])
+      .filter((p) => p.place)
+      .map((p) => [p.text, p.place.text]);
+  assert.deepEqual(places("補題1と定理1、Theorem 1、仮定1、例1、比例1"), [
+    ["補題1", "Lemma 1"],
+    ["定理1", "Thm. 1"],
+    ["Theorem 1", "Thm. 1"],
+  ]);
+});
+
+test("a figure whose caption cannot be read, or on a turned page, shows all of the page", () => {
+  const pages = [
+    page(["Figure 1: Overview", 50, 440, 9], ...prose(50, 400, 10)),
+  ];
+  const whole = { left: 0, top: 0, width: 600, height: 800 };
+  const target = { page: 0, x: 50, y: 700 };
+  const at = { pages, page: 0, geometry: { graphics: [], rules: [] } };
+  const figure = { kind: "figure", label: "2", target };
+  assert.deepEqual(placeRegion(figure, { ...at, viewport }), whole);
+  assert.deepEqual(placeMark(figure, pages), []);
+  const [caption] = findCaptions(pages);
+  assert.deepEqual(
+    placeRegion(
+      { kind: "figure", label: "1", caption },
+      { ...at, viewport: { ...viewport, rotation: 90 } }
+    ),
+    whole
+  );
 });

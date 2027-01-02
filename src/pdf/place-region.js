@@ -195,7 +195,17 @@ export function placeRegion(place, { pages, page, viewport, geometry }) {
   const start = place.caption
     ? rows.find((r) => r.line === place.caption.line)
     : null;
-  if (start) return floatRegion(start);
+  const sideways = (viewport.rotation || 0) % 180 !== 0;
+  if (start && !sideways) return floatRegion(start);
+  // Text that is not horizontal is not read: better all of the page than a
+  // wrong part of it.
+  if (sideways || ["figure", "table", "algorithm"].includes(place.kind))
+    return {
+      left: 0,
+      top: 0,
+      width: viewport.width,
+      height: viewport.height,
+    };
   if (!anchor) return null;
   return place.kind === "equation" ? equationRegion() : textRegion();
 

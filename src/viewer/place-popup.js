@@ -60,7 +60,7 @@ export function fitPicture({ region, size }, rect, window) {
     right: [rect.right + MARGIN, beside],
     left: [rect.left - MARGIN - width, beside],
   }[side];
-  return { side, scale, left, top, width };
+  return { side, scale, left, top, width, height };
 }
 
 // draw(place) finds the picture: { page, region, size, whole, render }. region
@@ -105,11 +105,13 @@ export function createPlacePopup({
     return body;
   }
 
-  async function show(place, { box, moveTo }, { rect, top = 0 }, keys) {
+  async function show(place, { box, moveTo }, { rect, top = 0 }, zooming) {
     const fill = (page, body) => box.replaceChildren(header(place, page), body);
     // Mostly the picture is there at once, and then only that is seen.
-    box.style.visibility = "hidden";
-    const reveal = () => (box.style.visibility = "");
+    // Not with visibility, which would take the focus from it.
+    Object.assign(box.style, { opacity: "0", pointerEvents: "none" });
+    const reveal = () =>
+      Object.assign(box.style, { opacity: "", pointerEvents: "" });
     fill(undefined, note("読み込んでいます…"));
     const slow = setTimeout(reveal, SLOW);
     try {
@@ -136,7 +138,8 @@ export function createPlacePopup({
         isOpen: () => box.isConnected,
         controlKey,
       });
-      Object.assign(keys, zoom.keys);
+      zooming.view = zoom;
+      Object.assign(zooming.keys, zoom.keys);
       fill(found.page, view);
       moveTo(at);
       await zoom.show();
@@ -152,10 +155,15 @@ export function createPlacePopup({
   return {
     // Returns the box at once; done tells when the picture is there.
     open(place, at) {
-      const keys = {};
-      const label = placeName(place);
-      const opened = shell.open({ ...at, label, width: 480, keys });
-      return { box: opened.box, done: show(place, opened, at, keys) };
+      const zooming = { keys: {}, view: null };
+      const opened = shell.open({
+        ...at,
+        label: placeName(place),
+        width: 480,
+        keys: zooming.keys,
+        onClose: () => zooming.view?.release(),
+      });
+      return { box: opened.box, done: show(place, opened, at, zooming) };
     },
   };
 }
