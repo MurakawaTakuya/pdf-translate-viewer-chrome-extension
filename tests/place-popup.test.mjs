@@ -43,6 +43,7 @@ function fakeWindow() {
     },
     setPointerCapture() {},
     classList: { add() {}, remove() {} },
+    replaceWith() {},
     scrollTo(left, top) {
       this.scrolled = [Math.round(left), Math.round(top)];
     },
@@ -101,21 +102,22 @@ test("places are named as in Japanese, or as the paper names them", () => {
 });
 
 test("the popup shows the figure, with the rest of the page to scroll to", async () => {
-  const canvas = { isCanvas: true };
+  const canvas = { isCanvas: true, style: {} };
   const scales = [];
   const f = fixture(async () => ({
     page: 4,
     size: 1,
     region: { left: 320, top: 100, width: 250, height: 200 },
-    render: async (scale, ratio) => {
-      scales.push([scale, ratio]);
+    whole: { width: 600, height: 800 },
+    render: async (scale) => {
+      scales.push(scale);
       return canvas;
     },
   }));
   await f.popup.open(FIGURE, f.at).done;
   const box = f.box();
   const view = box.find(f.has("place-view"));
-  assert.deepEqual(scales, [[1.7, 2]]); // not larger than 1.7 times the paper
+  assert.deepEqual(scales, [1.7]); // not larger than 1.7 times the paper
   assert.equal(view.style.height, "340px");
   assert.deepEqual(view.scrolled, [544, 170]);
   assert.ok(view.children.includes(canvas));

@@ -1140,26 +1140,53 @@ body[data-selecting] .link-layer span {
   left: 50%;
   z-index: 9;
   display: flex;
+  align-items: center;
   transform: translateX(-50%);
+  padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 21px;
   background: var(--panel);
   box-shadow: 0 4px 16px #0005;
 }
 .return-bar button {
-  padding: 8px 6px 8px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
   border: 0;
-  border-radius: 20px;
+  border-radius: 16px;
   background: transparent;
-  color: var(--accent);
+  color: inherit;
+  line-height: 1;
   white-space: nowrap;
 }
-.return-bar button + button {
-  padding: 8px 14px 8px 8px;
-  color: inherit;
+/* 右の全角の括弧は、それ自体に余白がある */
+.return-bar .icon-back {
+  gap: 8px;
+  padding: 0 4px 0 11px;
+  color: var(--accent);
+}
+.return-bar .icon-close {
+  width: 32px;
+  padding: 0;
 }
 .return-bar button:hover {
-  text-decoration: underline;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+/* 文字の「↩」「×」は、字体によって上下の中心がずれるので、図形で描く */
+:is(.icon-back, .icon-close)::before {
+  flex: none;
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  content: "";
+}
+.icon-back::before {
+  mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2 1 5.5 4.5 9M1 5.5h8.2a3.3 3.3 0 0 1 0 6.5H6"/></svg>');
+}
+.icon-close::before {
+  mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" stroke="black" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg>');
 }
 
 .reference-popup {
@@ -1241,6 +1268,13 @@ body[data-selecting] .link-layer span {
 .reference-controls button {
   font-size: 18px;
   line-height: 1.2;
+}
+.reference-controls .icon-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
 }
 .reference-count {
   margin-right: 4px;

@@ -83,7 +83,9 @@ export function createReferencePopup({ document, shell, lookup, goToEntry }) {
         next
       );
     }
-    controls.append(button("", "×", "閉じる", () => close({ focus: true })));
+    controls.append(
+      button("icon-close", "", "閉じる", () => close({ focus: true }))
+    );
     head.append(controls);
     return head;
   }
