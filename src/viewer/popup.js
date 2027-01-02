@@ -28,9 +28,11 @@ export function createPopup({ document, window }) {
 
   function close({ focus = false } = {}) {
     if (!box) return;
+    // A popup that opened under the mouse did not take the focus.
+    const hadFocus = box.contains(document.activeElement);
     box.remove();
     box = null;
-    if (focus) opener?.focus?.({ preventScroll: true });
+    if (focus && hadFocus) opener?.focus?.({ preventScroll: true });
     opener = null;
   }
 
@@ -62,12 +64,24 @@ export function createPopup({ document, window }) {
     get isOpen() {
       return !!box;
     },
+    get from() {
+      return opener;
+    },
     contains: (node) => !!box?.contains(node),
+    focus: () => box?.focus({ preventScroll: true }),
     close,
     // rect: where the text is on the screen; top: the lower edge of the
     // toolbar; from: what gets the focus back. Returns the box, the height that
     // there is room for, and a function to change the width.
-    open({ rect, top = 0, from = null, label, width = 570, keys = {} }) {
+    open({
+      rect,
+      top = 0,
+      from = null,
+      label,
+      width = 570,
+      keys = {},
+      focus = true,
+    }) {
       close();
       opener = from;
       box = document.createElement("section");
@@ -88,7 +102,7 @@ export function createPopup({ document, window }) {
       document.body.append(box);
       const room = place(rect, top);
       setWidth(rect, width);
-      box.focus({ preventScroll: true });
+      if (focus) box.focus({ preventScroll: true });
       return { box, room, resize: (next) => setWidth(rect, next) };
     },
   };

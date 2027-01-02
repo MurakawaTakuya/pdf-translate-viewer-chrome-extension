@@ -40,6 +40,7 @@ import { placeRegion } from "../pdf/place-region.js";
 import { drawingGeometry } from "../pdf/figure-regions.js";
 import { segmentBox } from "../pdf/text-lines.js";
 import { createReferenceLookup } from "../citations/reference-lookup.js";
+import { createHover } from "./hover.js";
 import { createPopup } from "./popup.js";
 import { createPlacePopup, placeName } from "./place-popup.js";
 import { createReferencePopup } from "./reference-popup.js";
@@ -128,6 +129,14 @@ const placePopup = createPlacePopup({
   shell: popup,
   draw: (place) => drawPlace(place),
   goToPlace: (place) => goToPlace(place),
+});
+// 図や表は、マウスを乗せただけで出す
+const placeHover = createHover({
+  shell: popup,
+  open: (place, element, { hover }) =>
+    placePopup.open(place, { ...popupPosition(element), focus: !hover }).box,
+  setTimeout: (run, ms) => setTimeout(run, ms),
+  clearTimeout: (timer) => clearTimeout(timer),
 });
 const referencePopup = createReferencePopup({
   document,
@@ -1059,7 +1068,7 @@ function showLinks(r) {
           createPlaceLink(
             document,
             { place, name: placeName(place) },
-            openPlace
+            placeActions(place)
           )
         )
       );
@@ -1095,10 +1104,8 @@ function openCitation(group, index, element) {
 
 // ---------- 本文の「Fig. 3」「Sec. 4.2」など → その場所 ----------
 const IN_POPUP = ["figure", "table", "equation", "algorithm", "theorem"];
-function openPlace(place, element) {
-  if (!IN_POPUP.includes(place.kind)) return goToPlace(place);
-  return placePopup.open(place, popupPosition(element));
-}
+const placeActions = (place) =>
+  IN_POPUP.includes(place.kind) ? placeHover : { press: goToPlace };
 
 // ポップアップに出す部分と、そのページの描き方
 async function drawPlace(place) {
@@ -1544,7 +1551,11 @@ function renderRuns(el, text) {
                       caption: el._b?.kind === "caption",
                     }).map((place) =>
                       place.place
-                        ? createPlaceLink(document, place, openPlace)
+                        ? createPlaceLink(
+                            document,
+                            place,
+                            placeActions(place.place)
+                          )
                         : document.createTextNode(place.text)
                     )
               )
@@ -3411,7 +3422,7 @@ for (const type of ["pointerup", "pointercancel", "dragend"])
 window.addEventListener("pointerdown", (e) => {
   if (!e.target?.closest?.(".link-layer"))
     document.body.dataset.selecting = "on";
-  if (!popup.contains(e.target)) popup.close();
+  if (!popup.contains(e.target) && !placeHover.owns(e.target)) popup.close();
   if (!$("#downloadMenu").hidden && !e.target?.closest?.(".download-control"))
     closeDownloadMenu();
   if (!e.target?.closest?.(".engine-control")) {

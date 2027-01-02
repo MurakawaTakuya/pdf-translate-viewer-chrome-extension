@@ -330,8 +330,9 @@ function pressable(a, run) {
   return a;
 }
 
-// "Fig. 3" or "Sec. 4.2", which leads to the place: open(place, element).
-export function createPlaceLink(document, { place, text, name }, open) {
+// "Fig. 3" or "Sec. 4.2", which leads to the place. on.press(place, element),
+// and for what opens under the mouse on.enter(place, element, event), on.leave().
+export function createPlaceLink(document, { place, text, name }, on) {
   const a = document.createElement("a");
   a.className = "citation-mark";
   a.tabIndex = 0;
@@ -341,5 +342,9 @@ export function createPlaceLink(document, { place, text, name }, open) {
     a.setAttribute("aria-label", name);
     overBoxes(document, a, place.boxes);
   }
-  return pressable(a, () => open(place, a));
+  if (on.enter) {
+    a.onpointerenter = (event) => on.enter(place, a, event);
+    a.onpointerleave = () => on.leave();
+  }
+  return pressable(a, () => on.press(place, a));
 }

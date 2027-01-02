@@ -60,50 +60,51 @@ export function createPlacePopup({ document, window, shell, draw, goToPlace }) {
     return body;
   }
 
+  async function show(place, { box, room, resize }) {
+    const fill = (page, body) =>
+      box.replaceChildren(header(place, page), body, footer(place));
+    fill(undefined, note("読み込んでいます…"));
+    let found;
+    try {
+      found = await draw(place);
+    } catch (error) {
+      console.error("飛び先を表示できませんでした", error);
+      fill(undefined, note("ここには表示できませんでした。"));
+      return;
+    }
+    if (!box.isConnected) return;
+    const { region, size } = found;
+    // A figure over both columns needs more room than one in a column.
+    const border = 2;
+    const inner = resize(region.width / size > 330 ? 800 : 480) - border;
+    const height = Math.min(
+      document.documentElement.clientHeight * SCREEN,
+      Math.max(200, room - AROUND_PICTURE)
+    );
+    const scale = scaleOf(found, inner, height);
+    const width = Math.round(
+      Math.min(inner, Math.max(320, region.width * scale))
+    );
+    resize(width + border);
+    const view = element("div", "place-view");
+    view.tabIndex = 0;
+    view.setAttribute("aria-label", `${placeName(place)}とそのまわり`);
+    view.style.height =
+      Math.round(Math.min(height, region.height * scale)) + "px";
+    fill(found.page, view);
+    const canvas = await found.render(scale, window.devicePixelRatio || 1);
+    if (!box.isConnected) return;
+    view.append(canvas);
+    // The rest of the page is there to scroll to.
+    const spare = Math.max(0, width - region.width * scale);
+    view.scrollTo(region.left * scale - spare / 2, region.top * scale);
+  }
+
   return {
-    async open(place, at) {
-      const { box, room, resize } = shell.open({
-        ...at,
-        label: placeName(place),
-        width: 480,
-      });
-      const fill = (page, body) =>
-        box.replaceChildren(header(place, page), body, footer(place));
-      fill(undefined, note("読み込んでいます…"));
-      let found;
-      try {
-        found = await draw(place);
-      } catch (error) {
-        console.error("飛び先を表示できませんでした", error);
-        fill(undefined, note("ここには表示できませんでした。"));
-        return;
-      }
-      if (!box.isConnected) return;
-      const { region, size } = found;
-      // A figure over both columns needs more room than one in a column.
-      const border = 2;
-      const inner = resize(region.width / size > 330 ? 800 : 480) - border;
-      const height = Math.min(
-        document.documentElement.clientHeight * SCREEN,
-        Math.max(200, room - AROUND_PICTURE)
-      );
-      const scale = scaleOf(found, inner, height);
-      const width = Math.round(
-        Math.min(inner, Math.max(320, region.width * scale))
-      );
-      resize(width + border);
-      const view = element("div", "place-view");
-      view.tabIndex = 0;
-      view.setAttribute("aria-label", `${placeName(place)}とそのまわり`);
-      view.style.height =
-        Math.round(Math.min(height, region.height * scale)) + "px";
-      fill(found.page, view);
-      const canvas = await found.render(scale, window.devicePixelRatio || 1);
-      if (!box.isConnected) return;
-      view.append(canvas);
-      // The rest of the page is there to scroll to.
-      const spare = Math.max(0, width - region.width * scale);
-      view.scrollTo(region.left * scale - spare / 2, region.top * scale);
+    // Returns the box at once; done tells when the picture is there.
+    open(place, at) {
+      const opened = shell.open({ ...at, label: placeName(place), width: 480 });
+      return { box: opened.box, done: show(place, opened) };
     },
   };
 }
