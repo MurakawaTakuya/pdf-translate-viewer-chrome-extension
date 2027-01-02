@@ -1490,7 +1490,9 @@ function showTools(el, onSource = false) {
     (state.translator?.ready && !state.translator.completed);
   redoBtn.textContent = "選択範囲をGeminiで翻訳";
   redoBtn.title = "前後の段落を参照して、この段落を訳し直します";
+  // 原文の側では、見えている紙面がもう原文なので出さない
   toggleBtn.hidden =
+    onSource ||
     !!b.failed ||
     typeof b.ja !== "string" ||
     el.classList.contains("pending") ||

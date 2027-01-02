@@ -326,7 +326,7 @@ async function viewer(
       exportedPdfs.push({ mode, texts: rows.map((r) => r.blocks.map((b) => b.ja ?? null)) });
       return new Uint8Array([9, 9, 9]);
     };
-    return { reloadSaved: () => (savedTranslations = loadSavedTranslations()), flushSavedTranslations, state, buildRows, autoTranslateOnOpen, start, enqueue, enqueueVisiblePages, translateAll, redoBlock, translateBlockWithGemini, cancelBlockGemini, showTools, blockGeminiButton:blockGeminiBtn, redoButton:redoBtn, tools, createdElements, savedFiles, document, element: $, resize: dispatchResize, headerResize: dispatchHeaderResize, scroll: dispatchScroll, key: dispatchKey, wheel: dispatchWheel, flushPageFrames: dispatchPageFrames, scrollCalls, scrollY: () => scrollY, goToPage, updatePageNavigation, status: () => $('#status').textContent, startButton: $('#startGemini'), localButton: $('#startLocal'), settingsButton: $('#openSettings'), beginTranslation, finishZoomGesture, rendering, window, viewSelect: viewSel };
+    return { reloadSaved: () => (savedTranslations = loadSavedTranslations()), flushSavedTranslations, state, buildRows, autoTranslateOnOpen, start, enqueue, enqueueVisiblePages, translateAll, redoBlock, translateBlockWithGemini, cancelBlockGemini, showTools, blockGeminiButton:blockGeminiBtn, redoButton:redoBtn, toggleButton:toggleBtn, tools, createdElements, savedFiles, document, element: $, resize: dispatchResize, headerResize: dispatchHeaderResize, scroll: dispatchScroll, key: dispatchKey, wheel: dispatchWheel, flushPageFrames: dispatchPageFrames, scrollCalls, scrollY: () => scrollY, goToPage, updatePageNavigation, status: () => $('#status').textContent, startButton: $('#startGemini'), localButton: $('#startLocal'), settingsButton: $('#openSettings'), beginTranslation, finishZoomGesture, rendering, window, viewSelect: viewSel };
   `
     );
   context.elementStub = element;
@@ -1394,6 +1394,27 @@ test("scrolling with the Cmd key held is left to the browser, while a pinch zoom
   wheel({ ctrlKey: true });
   assert.ok(api.state.zoom > 1);
   assert.equal(prevented, 1); // the browser never zooms the page itself
+});
+
+test("only the translation offers to show the original of a block", async () => {
+  const api = await viewer(),
+    row = api.state.rows[0],
+    b = row.blocks[0],
+    el = element();
+  Object.assign(el, { _b: b, _row: row, parentNode: row.dstLayer });
+  row.srcLayer = element();
+  b.ja = "訳文";
+  api.state.settings.geminiKey = "mock-key";
+  api.showTools(el);
+  assert.equal(api.toggleButton.hidden, false);
+  api.showTools(el, true); // over the original page
+  assert.equal(api.toggleButton.hidden, true);
+  assert.equal(api.blockGeminiButton.hidden, false);
+  api.showTools(el);
+  api.toggleButton.onclick();
+  assert.equal(b.hidden, true);
+  assert.equal(api.toggleButton.textContent, "訳を表示");
+  assert.equal(api.toggleButton.hidden, false);
 });
 
 test("page arrows and page input move through the original PDF page numbers without translation requests", async (t) => {
