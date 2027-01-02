@@ -92,6 +92,7 @@ function fixture(mime = true, timers = { setTimeout, clearTimeout }) {
     webNavigation: {
       onBeforeNavigate: listen("before"),
       onCommitted: listen("committed"),
+      onCompleted: listen("completed"),
       onReferenceFragmentUpdated: listen("fragment"),
       onErrorOccurred: listen("navigationError"),
     },
@@ -110,6 +111,8 @@ function fixture(mime = true, timers = { setTimeout, clearTimeout }) {
     `(function(){${background};return {applyAutoOpen,openOriginal};})()`,
     {
       chrome,
+      URL,
+      URLSearchParams,
       ...timers,
       console: { ...console, error: (...args) => errors.push(args) },
     }
@@ -184,26 +187,84 @@ test("a viewer choice is stored for just its tab and source", async () => {
   assert.equal(f.session["nativePdf:42"], undefined);
 });
 
-test("manual open explicitly selects this viewer even when another MIME handler has priority", async () => {
-  const f = fixture(),
-    url = "https://arxiv.org/pdf/2301.08243";
-  f.session["nativePdf:42"] = url;
+// Presses "open in this viewer" for a tab, whose reloads are counted.
+function manualOpen(f, url) {
+  const reloads = [];
+  f.chrome.tabs.reload = async (id) => reloads.push(id);
   const send = () =>
     new Promise((resolve) =>
       f.events.message({ type: "openInViewer", tabId: 42, url }, {}, resolve)
     );
+  const addresses = () =>
+    f.calls.filter(([kind]) => kind === "navigate").map((c) => c[2].url);
+  return { send, reloads, addresses };
+}
+const byAddress = (url) => VIEWER + "?file=" + encodeURIComponent(url);
+
+test("manual open keeps the original URL when this viewer handles the PDF", async () => {
+  const f = fixture(),
+    url = "https://arxiv.org/pdf/2301.08243#page=3";
+  const { send, reloads, addresses } = manualOpen(f, url);
+  f.session["nativePdf:42"] = url;
   assert.equal((await send()).ok, true);
   assert.equal(f.session["nativePdf:42"], undefined);
-  assert.equal(
-    f.calls.at(-1)[2].url,
-    VIEWER + "?file=" + encodeURIComponent(url)
-  );
+  assert.deepEqual(reloads, [42]);
+  await f.events.committed({ tabId: 42, frameId: 0, url });
+  await f.events.committed({ tabId: 42, frameId: 5, url: "about:blank" });
+  await f.events.completed({ tabId: 42, frameId: 0, url });
+  await f.events.committed({ tabId: 42, frameId: 5, url: VIEWER });
+  assert.deepEqual(addresses(), []);
+  assert.equal(f.chrome.webNavigation.onCompleted.size, 0);
+  assert.equal(f.chrome.webNavigation.onErrorOccurred.size, 0);
+});
+
+test("manual open selects this viewer even when another MIME handler has priority", async () => {
+  const f = fixture(),
+    url = "https://arxiv.org/pdf/2301.08243";
+  const { send, addresses } = manualOpen(f, url);
+  await send();
+  const other = "chrome-extension://other/index.html";
+  await f.events.committed({ tabId: 43, frameId: 5, url: other });
+  await f.events.committed({ tabId: 42, frameId: 0, url });
+  assert.deepEqual(addresses(), []);
+  await f.events.committed({ tabId: 42, frameId: 5, url: other });
+  assert.deepEqual(addresses(), [byAddress(url)]);
+  await f.events.committed({ tabId: 42, frameId: 6, url: other });
+  assert.equal(addresses().length, 1);
+});
+
+test("manual open falls back when no viewer appears, but not after leaving the PDF", async () => {
+  const url = "https://arxiv.org/pdf/2301.08243";
+  for (const leaves of [false, true]) {
+    const timers = new Map();
+    const f = fixture(true, {
+      setTimeout: (run) => timers.set(timers.size + 1, run).size,
+      clearTimeout: (id) => timers.delete(id),
+    });
+    const { send, addresses } = manualOpen(f, url);
+    await send();
+    await f.events.committed({ tabId: 42, frameId: 0, url });
+    await f.events.completed({ tabId: 42, frameId: 0, url });
+    assert.equal(timers.size, 1);
+    if (leaves)
+      await f.events.committed({
+        tabId: 42,
+        frameId: 0,
+        url: "https://example.com/",
+      });
+    for (const run of timers.values()) run();
+    assert.deepEqual(addresses(), leaves ? [] : [byAddress(url)]);
+  }
+});
+
+test("manual open uses the viewer's own address while automatic opening is OFF", async () => {
+  const f = fixture(),
+    url = "https://arxiv.org/pdf/2301.08243";
+  const { send, reloads, addresses } = manualOpen(f, url);
   f.local.autoOpen = false;
   await send();
-  assert.equal(
-    f.calls.at(-1)[2].url,
-    VIEWER + "?file=" + encodeURIComponent(url)
-  );
+  assert.deepEqual(addresses(), [byAddress(url)]);
+  assert.deepEqual(reloads, []);
   assert.equal(f.local.autoOpen, false);
   assert.equal(
     f.calls.some(([kind]) => kind === "mimeOptions"),
@@ -635,16 +696,13 @@ test("the popup explicitly returns a Chrome PDF to this viewer and clears its st
   assert.equal(message.type, "openInViewer");
   assert.equal(message.url, url);
   const background = fixture();
+  const { send, reloads, addresses } = manualOpen(background, message.url);
   background.session["nativePdf:42"] = url;
-  const result = await new Promise((resolve) =>
-    background.events.message(message, {}, resolve)
-  );
-  assert.equal(result.ok, true);
+  assert.equal((await send()).ok, true);
   assert.equal(background.session["nativePdf:42"], undefined);
-  assert.equal(
-    background.calls.at(-1)[2].url,
-    VIEWER + "?file=" + encodeURIComponent(url)
-  );
+  // The choice of Chrome's viewer in the address goes as well.
+  assert.deepEqual(addresses(), ["https://arxiv.org/pdf/2301.08243"]);
+  assert.deepEqual(reloads, [42]);
 });
 
 test("file PDF viewer selection uses the main-frame URL even when Tab.url is hidden", async () => {
