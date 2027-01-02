@@ -491,7 +491,8 @@ function handleZoomKey(e) {
     (!e.ctrlKey && !e.metaKey)
   )
     return;
-  const key = e.key;
+  // 日本語配列の「＋」は「；」のShift側。Shiftなしで押しても拡大する（Chromeと同じ）
+  const key = e.key === ";" && e.code === "Semicolon" ? "+" : e.key;
   if (!["+", "=", "-", "0"].includes(key)) return;
   e.preventDefault();
   if (e.target?.closest?.("dialog[open]")) return;
