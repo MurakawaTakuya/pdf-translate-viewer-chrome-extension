@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHover } from "../src/viewer/hover.js";
 import { createPopup } from "../src/viewer/popup.js";
-import { createPlacePopup, placeName } from "../src/viewer/place-popup.js";
+import {
+  createPlacePopup,
+  fitPicture,
+  placeName,
+} from "../src/viewer/place-popup.js";
 
 // As much of the DOM as the popups use, in a window of 1500 x 1000.
 function fakeWindow() {
@@ -73,7 +77,8 @@ function fixture(draw) {
     goToPlace: (place) => moved.push(place),
   });
   const from = document.createElement("a");
-  const at = { rect: { left: 300, top: 200, bottom: 212 }, top: 60, from };
+  const rect = { left: 300, right: 350, top: 200, bottom: 212 };
+  const at = { rect, top: 60, from };
   const box = () => document.body.children.at(-1);
   const has = (name) => (el) => el.className?.split(" ").includes(name);
   return { popup, shell, at, from, moved, box, has };
@@ -114,26 +119,41 @@ test("the popup shows the figure, with the rest of the page to scroll to", async
   assert.equal(f.shell.isOpen, false);
 });
 
-test("a wide figure gets a wider popup, and a tall one fits in the window", async () => {
-  const shown = async (region) => {
-    const f = fixture(async () => ({
-      page: 0,
-      size: 1,
-      region: { left: 50, top: 100, ...region },
-      render: async () => ({}),
-    }));
-    await f.popup.open(FIGURE, f.at).done;
-    return [
-      f.box().style.width,
-      f.box().find(f.has("place-view")).style.height,
-    ];
-  };
-  assert.deepEqual(await shown({ width: 500, height: 200 }), [
-    "800px",
-    "319px",
-  ]);
-  const [, height] = await shown({ width: 500, height: 640 });
-  assert.equal(height, "620px");
+test("all of a figure and its caption is in the window, wherever the text is", () => {
+  const window = { top: 52, width: 1512, height: 707 }; // a 14-inch laptop
+  const figures = [
+    [300, 480], // in a column, with a long caption
+    [620, 230], // over both columns
+    [620, 760], // a whole page
+    [300, 60], // an equation
+  ];
+  for (const [width, height] of figures)
+    for (const y of [60, 400, 740])
+      for (const x of [60, 700, 1400]) {
+        const rect = { left: x, right: x + 50, top: y, bottom: y + 12 };
+        const found = { region: { width, height }, size: 1.2 };
+        const at = fitPicture(found, rect, window);
+        const bottom = at.top + 47 + height * at.scale;
+        const where = `${width}x${height} at ${x},${y}: ${JSON.stringify(at)}`;
+        assert.ok(at.top >= 52 && bottom <= 759, where);
+        assert.ok(at.left >= 0 && at.left + at.width <= 1512, where);
+        assert.ok(at.width >= width * at.scale, where);
+        // The text itself stays in sight.
+        const beside = at.left >= rect.right || at.left + at.width <= rect.left;
+        assert.ok(beside || at.top >= rect.bottom || bottom <= rect.top, where);
+      }
+});
+
+test("a popup goes beside the text only where there is too little height", () => {
+  const window = { top: 52, width: 1512, height: 707 };
+  const middle = { left: 200, right: 250, top: 400, bottom: 412 };
+  const side = (width, height) =>
+    fitPicture({ region: { width, height }, size: 1.2 }, middle, window).side;
+  assert.equal(side(620, 200), "below");
+  assert.equal(side(300, 480), "right");
+  const right = { left: 1300, right: 1350, top: 400, bottom: 412 };
+  const tall = { region: { width: 300, height: 480 }, size: 1.2 };
+  assert.equal(fitPicture(tall, right, window).side, "left");
 });
 
 test("a popup that was closed while the page was read stays closed", async () => {

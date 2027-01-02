@@ -1316,8 +1316,10 @@ body[data-selecting] .link-layer span {
 .place-view canvas {
   display: block;
 }
-.reference-popup .place-view + footer {
-  padding-top: 12px;
+.reference-popup .place-title ~ .reference-controls .reference-button {
+  margin-right: 6px;
+  padding: 4px 12px;
+  font-size: 12px;
 }
 
 /* PDF.js 4.10 text-layer layout, adapted from mozilla/pdf.js.

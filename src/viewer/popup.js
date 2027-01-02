@@ -1,6 +1,6 @@
 // The box that opens beside something in the text. One is open at a time.
 
-const MARGIN = 8;
+export const MARGIN = 8; // to the edges of the window
 
 export const popupElements = (document) => {
   const element = (tag, className = "", text = "") => {
@@ -46,9 +46,7 @@ export function createPopup({ document, window }) {
     if (under) box.style.top = window.scrollY + rect.bottom + 6 + "px";
     else
       box.style.bottom = clientHeight - (window.scrollY + rect.top) + 6 + "px";
-    return (under ? below : above) - 6 - MARGIN;
   }
-  // Returns the width, which is smaller in a small window.
   function setWidth(rect, wanted) {
     const { clientWidth } = document.documentElement;
     const width = Math.min(wanted, clientWidth - 2 * MARGIN);
@@ -57,7 +55,6 @@ export function createPopup({ document, window }) {
       window.scrollX +
       Math.max(MARGIN, Math.min(rect.left - 24, clientWidth - width - MARGIN)) +
       "px";
-    return width;
   }
 
   return {
@@ -71,8 +68,8 @@ export function createPopup({ document, window }) {
     focus: () => box?.focus({ preventScroll: true }),
     close,
     // rect: where the text is on the screen; top: the lower edge of the
-    // toolbar; from: what gets the focus back. Returns the box, the height that
-    // there is room for, and a function to change the width.
+    // toolbar; from: what gets the focus back. Returns the box, and a function
+    // that puts it at { left, top, width } of the window instead.
     open({
       rect,
       top = 0,
@@ -100,10 +97,17 @@ export function createPopup({ document, window }) {
         event.stopPropagation();
       };
       document.body.append(box);
-      const room = place(rect, top);
+      place(rect, top);
       setWidth(rect, width);
       if (focus) box.focus({ preventScroll: true });
-      return { box, room, resize: (next) => setWidth(rect, next) };
+      const { style } = box;
+      const moveTo = (to) => {
+        style.left = window.scrollX + to.left + "px";
+        style.top = window.scrollY + to.top + "px";
+        style.bottom = "";
+        style.width = to.width + "px";
+      };
+      return { box, moveTo };
     },
   };
 }
