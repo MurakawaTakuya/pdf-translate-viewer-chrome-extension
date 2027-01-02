@@ -1405,6 +1405,29 @@ test("scrolling with the Cmd key held is left to the browser, while a pinch zoom
   assert.equal(prevented, 1); // the browser never zooms the page itself
 });
 
+test("Cmd and the plus key zoom in on English and Japanese keyboards", async () => {
+  const api = await viewer();
+  fitFixture(api);
+  const press = (key, code, modifiers = { metaKey: true }) => {
+    api.state.zoom = 1;
+    let prevented = false;
+    api.key({
+      key,
+      code,
+      preventDefault: () => (prevented = true),
+      ...modifiers,
+    });
+    return [api.state.zoom > 1, prevented];
+  };
+  assert.deepEqual(press("=", "Equal"), [true, true]);
+  assert.deepEqual(press("+", "Equal"), [true, true]);
+  assert.deepEqual(press("+", "Semicolon"), [true, true]);
+  // The plus of a Japanese keyboard without Shift.
+  assert.deepEqual(press(";", "Semicolon"), [true, true]);
+  assert.deepEqual(press(";", "Semicolon", {}), [false, false]);
+  assert.deepEqual(press(":", "Quote"), [false, false]);
+});
+
 test("a popup stays on the screen while the page under it is zoomed", async () => {
   const api = await viewer();
   fitFixture(api);
