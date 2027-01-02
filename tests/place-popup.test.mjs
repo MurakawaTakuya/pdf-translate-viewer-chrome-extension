@@ -211,6 +211,7 @@ function hovering() {
   };
   const mouse = { pointerType: "mouse", buttons: 0 };
   const links = [document.createElement("a"), document.createElement("a")];
+  for (const link of links) link.isConnected = true;
   const box = () => document.body.children.at(-1);
   return { shell, hover, opened, wait, mouse, links, box, document };
 }
@@ -337,4 +338,64 @@ test("a popup can stay at its place on the screen, and Cmd keys are left to the 
   assert.equal(pressed, 0);
   box.onkeydown(key);
   assert.equal(pressed, 1);
+});
+
+test("a link that a new translation replaces leaves no popup behind", () => {
+  const f = hovering();
+  const [a] = f.links;
+  a.isConnected = false; // while the mouse was resting on it
+  f.hover.enter("図1", a, f.mouse);
+  f.wait();
+  assert.equal(f.shell.isOpen, false);
+  a.isConnected = true;
+  f.hover.enter("図1", a, f.mouse);
+  f.wait();
+  f.hover.moved(a);
+  f.wait();
+  assert.equal(f.shell.isOpen, true);
+  a.isConnected = false; // it cannot tell any more that the mouse left
+  f.hover.moved(f.box());
+  f.wait();
+  assert.equal(f.shell.isOpen, true);
+  f.hover.moved(f.document.body);
+  f.wait();
+  assert.equal(f.shell.isOpen, false);
+});
+
+test("a popup that became fixed while it was loading is placed inside the window", () => {
+  const { document, window } = fakeWindow();
+  window.scrollY = 5000;
+  const shell = createPopup({ document, window });
+  const rect = { left: 300, right: 350, top: 800, bottom: 812 };
+  const size = { left: 276, top: 300, width: 400, height: 500 };
+  const first = shell.open({ rect, top: 60, label: "図3" });
+  first.moveTo(size);
+  assert.equal(first.box.style.top, "5300px"); // on the page
+  const { box, moveTo } = shell.open({ rect, top: 60, label: "図3" });
+  box.getBoundingClientRect = () => ({ left: 276, top: 818 });
+  shell.stay();
+  moveTo(size);
+  const { position, left, top } = box.style;
+  assert.deepEqual([position, left, top], ["fixed", "276px", "492px"]);
+});
+
+test("a popup keeps its focus while it loads, and gives its picture back when closed", async () => {
+  const canvas = { style: {}, width: 900, height: 900 };
+  let ready;
+  const f = fixture(() => new Promise((resolve) => (ready = resolve)));
+  const { box, done } = f.popup.open(FIGURE, f.at);
+  assert.equal(box.style.visibility, undefined);
+  assert.equal(box.style.opacity, "0");
+  assert.equal(box.focused, true);
+  ready({
+    page: 4,
+    size: 1,
+    region: { left: 320, top: 100, width: 250, height: 200 },
+    whole: { width: 600, height: 800 },
+    render: async () => canvas,
+  });
+  await done;
+  assert.equal(box.style.opacity, "");
+  f.shell.close();
+  assert.deepEqual([canvas.width, canvas.height], [0, 0]);
 });

@@ -26,7 +26,8 @@ export const popupElements = (document) => {
 
 export function createPopup({ document, window }) {
   let box = null,
-    opener = null;
+    opener = null,
+    closed = null;
 
   function close({ focus = false } = {}) {
     if (!box) return;
@@ -36,6 +37,8 @@ export function createPopup({ document, window }) {
     box = null;
     if (focus && hadFocus) opener?.focus?.({ preventScroll: true });
     opener = null;
+    closed?.();
+    closed = null;
   }
 
   // Below the text, or above it where there is more room. Above, its lower
@@ -124,7 +127,8 @@ export function createPopup({ document, window }) {
     close,
     // rect: where the text is on the screen; top: the lower edge of the
     // toolbar; from: what gets the focus back. Returns the box, and a function
-    // that puts it at { left, top, width } of the window instead.
+    // that puts it at { left, top, width, height } of the window instead. onClose
+    // runs when it is closed in any way.
     open({
       rect,
       top = 0,
@@ -133,8 +137,10 @@ export function createPopup({ document, window }) {
       width = 570,
       keys = {},
       focus = true,
+      onClose = () => {},
     }) {
       close();
+      closed = onClose;
       opener = from;
       box = document.createElement("section");
       box.className = "reference-popup";
@@ -160,10 +166,20 @@ export function createPopup({ document, window }) {
       if (focus) box.focus({ preventScroll: true });
       const { style } = box;
       const moveTo = (to) => {
+        style.width = to.width + "px";
+        style.bottom = "";
+        if (style.position === "fixed") {
+          // Moved by the reader, or the page was zoomed, in the meantime.
+          const { left, top: y } = box.getBoundingClientRect();
+          const { clientWidth, clientHeight } = document.documentElement;
+          const fit = (value, from, end) =>
+            Math.round(Math.max(from, Math.min(value, end - MARGIN))) + "px";
+          style.left = fit(left, MARGIN, clientWidth - to.width);
+          style.top = fit(y, top + MARGIN, clientHeight - to.height);
+          return;
+        }
         style.left = window.scrollX + Math.round(to.left) + "px";
         style.top = window.scrollY + Math.round(to.top) + "px";
-        style.bottom = "";
-        style.width = to.width + "px";
       };
       return { box, moveTo };
     },

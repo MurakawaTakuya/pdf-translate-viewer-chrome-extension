@@ -11,18 +11,25 @@ export function createHover({ shell, open, setTimeout, clearTimeout }) {
     timer = 0;
   const mine = () => shell.isOpen && !!link && shell.from === link;
 
-  function leave() {
+  const stop = () => {
     clearTimeout(timer);
+    timer = 0;
+  };
+  function leave() {
+    stop();
     timer = setTimeout(() => {
+      timer = 0;
       if (mine() && !kept) shell.close();
     }, LEAVE);
   }
 
   function show(value, target, hover) {
+    // A new translation of the block replaces its links.
+    if (!target.isConnected) return;
     link = target;
     kept = !hover;
     const box = open(value, target, { hover });
-    box.onpointerenter = () => clearTimeout(timer);
+    box.onpointerenter = stop;
     box.onpointerleave = leave;
     box.onpointerdown = () => (kept = true);
   }
@@ -33,13 +40,22 @@ export function createHover({ shell, open, setTimeout, clearTimeout }) {
       if (event.pointerType !== "mouse" || event.buttons) return;
       // What was opened with a click stays.
       if (shell.isOpen && (!mine() || kept)) return;
-      clearTimeout(timer);
+      stop();
       if (mine() && link === target) return;
-      timer = setTimeout(() => show(value, target, true), REST);
+      timer = setTimeout(() => {
+        timer = 0;
+        show(value, target, true);
+      }, REST);
     },
     leave,
+    // For every move of the mouse: a link that was replaced under it does not
+    // tell that the mouse left.
+    moved(element) {
+      if (timer || !mine() || kept || link.isConnected) return;
+      if (!shell.contains(element)) leave();
+    },
     press(value, target) {
-      clearTimeout(timer);
+      stop();
       if (mine() && link === target) {
         kept = true;
         shell.focus();

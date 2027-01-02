@@ -194,13 +194,30 @@ export function paperLinks(items, viewport, measure = (s) => s.length) {
     links.push({ url, boxes, marked: true });
   };
   for (const match of text.matchAll(ARXIV_ID)) {
-    const url = arxivPage(match[1], match[2] || "", match[3]);
-    if (url) add(url, match.index, match.index + match[0].length);
+    const [whole, month, number = "", old] = match;
+    const end = match.index + whole.length;
+    const url = arxivPage(month, number, old);
+    if (url) add(url, match.index, end);
+    else {
+      // The number of the next entry is at the start of the next line.
+      const [line, next] = number.split("\n");
+      const short = next ? arxivPage(month, line) : null;
+      if (short) add(short, match.index, end - next.length - 1);
+    }
   }
   for (const match of text.matchAll(DOI)) {
     const doi = trimUrl(match[0]);
     const end = match.index + match[0].length;
-    if (match[0].endsWith(".") && /^ \w/.test(text.slice(end))) continue;
+    // A space inside a DOI, unless what follows is clearly something else: a
+    // URL, or the pages that cite the entry ("2, 5").
+    if (
+      match[0].endsWith(".") &&
+      /^ \w/.test(text.slice(end, end + 2)) &&
+      !/^ (?:URL\b|https?:|\d{1,3}(?:, \d{1,3})+\n)/.test(
+        text.slice(end, end + 60)
+      )
+    )
+      continue;
     // At the end of a line it may go on in the next one, and half a DOI leads
     // nowhere. Only a new entry shows that it does not.
     if (

@@ -206,6 +206,12 @@ const pct = (n, d) => (d ? `${((100 * n) / d).toFixed(0)}% (${n}/${d})` : "—")
 // Papers of CVF are left out while it refuses scripts: even the arXiv and the
 // local PDF would be cited from another record than the one they are scored by.
 const unchecked = selected.some((p) => onCvf(p.pdf)) ? await cvfRefusal() : "";
+// Nor are failures of an earlier run with the same output, before it was known.
+if (unchecked)
+  for (const p of papers.filter((p) => onCvf(p.pdf)))
+    for (const scenario of Object.keys(SCENARIOS))
+      if (done.get(`${p.id}|${scenario}`)?.status === "error")
+        done.delete(`${p.id}|${scenario}`);
 function report(results) {
   const left = unchecked
     ? selected.filter(

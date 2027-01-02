@@ -35,16 +35,19 @@ export function createZoomView({
     el.style.height = size.height * scale + "px";
   }
 
+  // Gives the memory back at once.
+  const free = (el) => void (el.width = el.height = 0);
+
   async function redraw() {
     const own = ++version;
     const next = await draw(scale);
     // Zoomed on, or closed, in the meantime.
-    if (own !== version || !isOpen()) return;
+    if (own !== version || !isOpen()) return free(next);
     fit(next);
     if (canvas) {
       const { scrollLeft, scrollTop } = view;
       canvas.replaceWith(next);
-      canvas.width = canvas.height = 0; // gives the memory back at once
+      free(canvas);
       view.scrollTo(scrollLeft, scrollTop);
     } else view.append(next);
     canvas = next;
@@ -109,6 +112,12 @@ export function createZoomView({
     async show() {
       await redraw();
       showAll();
+    },
+    release() {
+      version++;
+      clearTimeout(timer);
+      if (canvas) free(canvas);
+      canvas = null;
     },
     keys: {
       "+": () => zoomTo(scale * STEP),

@@ -23,18 +23,41 @@ const MENTION = new RegExp(
 );
 const kindOf = (groups) => KINDS.find((kind) => groups[kind]);
 
-// What a translation calls them. 図 and 表 are also parts of other words.
+// Theorems and lemmas can have numbers of their own, so that a translation has
+// to name the same one.
+const THEOREMS = [
+  /^(?:Theorem|Thm|定理)/i,
+  /^(?:Lemma|補題)/i,
+  /^(?:Corollary|系)/i,
+  /^(?:Prop|命題)/i,
+  /^(?:Def|定義)/i,
+  /^(?:Assumption|仮定)/i,
+  /^(?:Remark|注意)/i,
+  /^(?:Claim|主張)/i,
+  /^(?:Conjecture|予想)/i,
+  /^(?:Example|例)/i,
+];
+// The place that a kind and a number mean in a translation, or null.
+function keyOf(kind, label, text) {
+  if (!kind || !label) return null;
+  const name =
+    kind === "theorem" ? THEOREMS.findIndex((re) => re.test(text)) : 0;
+  return name < 0 ? null : `${kind} ${name} ${label}`.toLowerCase();
+}
+
+// What a translation calls them. 図, 表 and 式 are also parts of other words
+// (方式1), and 第2 alone is no section (第2段階).
 const TRANSLATED = {
   figure: `(?<!\\p{Script=Han})図|${NAMES.figure}`,
   table: `(?<!\\p{Script=Han})表|テーブル|${NAMES.table}`,
   algorithm: `アルゴリズム|${NAMES.algorithm}`,
-  equation: `(?:方程|等|数)?式|${NAMES.equation}`,
-  section: `セクション|付録|第|${NAMES.section}`,
-  theorem: `定理|補題|命題|定義|仮定|注意|予想|例|(?<!\\p{Script=Han})系|${NAMES.theorem}`,
+  equation: `(?<!\\p{Script=Han})(?:方程|等|数|上|次)?式|${NAMES.equation}`,
+  section: `セクション|付録|${NAMES.section}`,
+  theorem: `定理|補題|命題|定義|仮定|注意|主張|予想|(?<!\\p{Script=Han})(?:例|系)|${NAMES.theorem}`,
 };
 const TRANSLATED_MENTION = new RegExp(
-  `(?<![A-Za-z\\d])(?:${named(TRANSLATED)})\\s*(?:[(（]\\s*(?<inner>${LABEL})\\s*[)）]|(?<label>${LABEL})${PART}(?![A-Z\\d]|\\.\\d)(?:\\s*[節章項])?)` +
-    `|(?<![A-Za-z\\d.])(?<number>\\d+(?:\\.\\d+)*)\\s*[節章]`,
+  `(?<![A-Za-z\\d])(?:${named(TRANSLATED)})\\s*(?:[(（]\\s*(?<inner>${LABEL})\\s*[)）]|(?<label>${LABEL})${PART}(?![A-Z\\d]|\\.\\d)(?:\\s*[節章])?)` +
+    `|(?<![A-Za-z\\d.])(?:第\\s*)?(?<number>\\d+(?:\\.\\d+)*)\\s*[節章]`,
   "giu"
 );
 
@@ -372,7 +395,7 @@ export function placeMark({ kind, label, target }, pages) {
     if (runIn) return [{ page, line, from: 0, to: runIn }];
     if (line) return wholeHeading(line, lines).map(whole);
   }
-  if (kind === "theorem") return [];
+  if (kind && kind !== "section") return [];
   // Without a number: the first line under the place, in its column.
   const [first] = lines
     .map((line) => ({ line, at: startOf(line) }))
@@ -390,20 +413,17 @@ export function placeMark({ kind, label, target }, pages) {
 // [{ text, place? }]. A caption does not lead to itself.
 export function placedText(text, places = [], { caption = false } = {}) {
   const known = new Map();
-  for (const place of places)
-    if (place.kind && place.label) {
-      const key = `${place.kind} ${place.label}`.toLowerCase();
-      if (!known.has(key)) known.set(key, place);
-    }
+  for (const place of places) {
+    const key = keyOf(place.kind, place.label, place.text ?? "");
+    if (key && !known.has(key)) known.set(key, place);
+  }
   const parts = [];
   let last = 0;
   if (known.size)
     for (const match of text.matchAll(TRANSLATED_MENTION)) {
       const { label, inner, number } = match.groups;
       const kind = number ? "section" : kindOf(match.groups);
-      const place = known.get(
-        `${kind} ${label ?? inner ?? number}`.toLowerCase()
-      );
+      const place = known.get(keyOf(kind, label ?? inner ?? number, match[0]));
       if (!place) continue;
       if (caption && !text.slice(0, match.index).trim()) continue;
       if (match.index > last)

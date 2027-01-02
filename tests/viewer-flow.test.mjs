@@ -277,7 +277,7 @@ async function viewer(
       stay: () => popupCalls.push("stay"),
       contains: () => false,
     }),
-    createHover: () => ({ owns: () => false, isPassing: false }),
+    createHover: () => ({ owns: () => false, moved() {}, isPassing: false }),
     createPlacePopup: () => ({}),
     watchControlKey,
     createReferencePopup: () => ({}),
