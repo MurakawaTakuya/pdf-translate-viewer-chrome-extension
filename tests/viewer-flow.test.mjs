@@ -96,6 +96,7 @@ async function viewer(
   const savedSettings = [];
   const elements = new Map();
   const createdElements = [];
+  const popupCalls = [];
   const listeners = new Map(),
     resizeObservers = [];
   const pageFrames = new Map(),
@@ -266,8 +267,12 @@ async function viewer(
     disableNativeZoom,
     createPdfLoadProgress,
     createReferenceLookup: () => ({}),
-    createPopup: () => ({ close() {}, contains: () => false }),
-    createHover: () => ({ owns: () => false }),
+    createPopup: () => ({
+      close: () => popupCalls.push("close"),
+      stay: () => popupCalls.push("stay"),
+      contains: () => false,
+    }),
+    createHover: () => ({ owns: () => false, isPassing: false }),
     createPlacePopup: () => ({}),
     createReferencePopup: () => ({}),
     createReturnButton: () => ({ scrolled() {} }),
@@ -344,6 +349,7 @@ async function viewer(
   api.nativeZoomCalls = nativeZoomCalls;
   api.sourceTextCalls = sourceTextCalls;
   api.zoomSaves = zoomSaves;
+  api.popupCalls = popupCalls;
   api.chrome = context.chrome;
   api.pointerDown = (event) =>
     listeners.get("pointerdown")?.forEach((callback) => callback(event));
@@ -1397,6 +1403,17 @@ test("scrolling with the Cmd key held is left to the browser, while a pinch zoom
   wheel({ ctrlKey: true });
   assert.ok(api.state.zoom > 1);
   assert.equal(prevented, 1); // the browser never zooms the page itself
+});
+
+test("a popup stays on the screen while the page under it is zoomed", async () => {
+  const api = await viewer();
+  fitFixture(api);
+  api.popupCalls.length = 0;
+  api.element("#zoomIn").onclick();
+  api.wheel({ ctrlKey: true, deltaY: -40, deltaMode: 0, preventDefault() {} });
+  api.flushPageFrames();
+  api.finishZoomGesture();
+  assert.deepEqual(api.popupCalls, ["stay", "stay"]);
 });
 
 test("only the translation offers to show the original of a block", async () => {

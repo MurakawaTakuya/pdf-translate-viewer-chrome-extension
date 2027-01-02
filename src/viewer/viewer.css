@@ -1122,7 +1122,7 @@ body[data-selecting] .link-layer span {
   border-radius: 2px;
   pointer-events: none;
   background: rgba(255, 200, 0, 0.35);
-  animation: reference-flash 2.5s ease-in forwards;
+  animation: reference-flash 1.25s ease-in forwards;
 }
 @keyframes reference-flash {
   60% {
@@ -1353,17 +1353,21 @@ body[data-selecting] .link-layer span {
 }
 /* ページ全体を描いて、図のところを見せる。中でスクロールすると、まわりも見える */
 .place-view {
+  display: flex;
+  position: relative;
   overflow: auto;
   overscroll-behavior: contain;
-  background: #fff;
+  background: color-mix(in srgb, var(--fg) 14%, var(--panel));
   scrollbar-width: thin;
 }
 .place-view:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* 縮めて小さくなったら、真ん中に置く */
 .place-view canvas {
-  display: block;
+  flex: none;
+  margin: auto;
 }
 .reference-popup .place-title ~ .reference-controls .reference-button {
   margin-right: 6px;

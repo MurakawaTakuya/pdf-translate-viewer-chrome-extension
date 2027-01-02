@@ -7,7 +7,8 @@ const PINCH = 0.007; // of the scale for one unit of the wheel, as for the page
 const SETTLE = 140; // ms without a change before it is drawn again
 
 // view is the box. size is the picture at scale 1, draw(scale) resolves to its
-// canvas. start is the smallest scale, at which the region fits in the view.
+// canvas. start is the scale at which the region fits in the view; from there it
+// gets smaller until all of the picture does.
 export function createZoomView({
   view,
   size,
@@ -17,6 +18,12 @@ export function createZoomView({
   draw,
   isOpen,
 }) {
+  const smallest = () =>
+    Math.min(
+      start,
+      view.clientWidth / size.width,
+      view.clientHeight / size.height
+    );
   let scale = start,
     canvas = null,
     timer = 0,
@@ -44,14 +51,17 @@ export function createZoomView({
 
   // x and y: what stays in its place, in the view.
   function zoomTo(wanted, x = view.clientWidth / 2, y = view.clientHeight / 2) {
-    const next = Math.max(start, Math.min(largest, wanted));
+    const next = Math.max(smallest(), Math.min(largest, wanted));
     if (!canvas || next === scale) return;
-    const left = (view.scrollLeft + x) / scale,
-      top = (view.scrollTop + y) / scale;
+    // A picture that is smaller than the view is in its middle.
+    const left = (view.scrollLeft + x - canvas.offsetLeft) / scale,
+      top = (view.scrollTop + y - canvas.offsetTop) / scale;
     scale = next;
     fit(canvas);
-    if (scale === start) showAll();
-    else view.scrollTo(left * scale - x, top * scale - y);
+    view.scrollTo(
+      left * scale - x + canvas.offsetLeft,
+      top * scale - y + canvas.offsetTop
+    );
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (isOpen()) redraw().catch((error) => console.error(error));
@@ -61,6 +71,11 @@ export function createZoomView({
   function showAll() {
     const spare = Math.max(0, view.clientWidth - region.width * scale);
     view.scrollTo(region.left * scale - spare / 2, region.top * scale);
+  }
+
+  function reset() {
+    zoomTo(start);
+    showAll();
   }
 
   const inView = (event) => {
@@ -81,7 +96,8 @@ export function createZoomView({
   );
   view.addEventListener("dblclick", (event) => {
     event.preventDefault();
-    zoomTo(scale > start ? start : scale * CLOSER, ...inView(event));
+    if (scale !== start) reset();
+    else zoomTo(scale * CLOSER, ...inView(event));
   });
 
   return {
@@ -93,7 +109,7 @@ export function createZoomView({
       "+": () => zoomTo(scale * STEP),
       "=": () => zoomTo(scale * STEP),
       "-": () => zoomTo(scale / STEP),
-      0: () => zoomTo(start),
+      0: reset,
     },
   };
 }
